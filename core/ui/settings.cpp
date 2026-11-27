@@ -275,10 +275,11 @@ static std::array<std::array<bool, 2>, 4> expDevicesChanges;
 static void FinalizeOneMapleDevice(int port, int slot)
 {
 	// Note: many 'maple_' functions are not safe to use if a game is not running.
-	if (game_started && settings.platform.isConsole())
-		maple_ReconnectDevice(port, slot);
-	else
+	// Also, the device should not be destroyed, if an arcade game is running.
+	if (!game_started)
 		mcfg_DestroyDevice(port, slot);
+	else if (settings.platform.isConsole())
+		maple_ReconnectDevice(port, slot);
 }
 
 void FinalizeMapleChanges()
