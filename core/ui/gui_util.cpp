@@ -97,7 +97,7 @@ void select_file_popup(const char *prompt, StringCallback callback,
 						else if (extension == "zip" || extension == "7z" || extension == "chd"
 								|| extension == "gdi" || extension == "cdi" || extension == "cue"
 								|| (!config::HideLegacyNaomiRoms
-										&& (extension == "bin" || extension == "lst" || extension == "dat")))
+										&& (extension == "bin" || extension == "dat")))
 							folderFiles.push_back(entry);
 					}
 				}
@@ -1203,6 +1203,40 @@ void ImguiVmuTexture::displayVmus(const ImVec2& pos)
 		cpos.y += size.y + padding;
 	}
 }
+
+ImTextureID ImguiVmsFileTexture::getId()
+{
+	ImTextureID texid = imguiDriver->getTexture(name);
+	if (texid == ImTextureID())
+	{
+		try {
+			// https://github.com/OrangeFox86/Hollycast/issues/111: adjust 'ReadIconData' so it uses 'iconIndex'
+			std::array<u32, vmufs::VMSHeader::IconSizePixels> iconData{};
+			if (vmsHeader.GetIconCount() > iconIndex)
+				iconData = vmsHeader.ReadIconData();
+
+			texid = imguiDriver->updateTexture(name, (const u8 *)iconData.data(), 32, 32, false);
+			allFileNames->push_back(name);
+		} catch (...) {
+		}
+	}
+	return texid;
+}
+
+void ImguiVmsFileTexture::deferDeleteTexture(std::string name)
+{
+	toDelete.push_back(name);
+}
+
+void ImguiVmsFileTexture::deleteTextures()
+{
+	for (std::string& name : toDelete)
+		imguiDriver->deleteTexture(name);
+
+	toDelete.clear();
+}
+
+std::vector<std::string> ImguiVmsFileTexture::toDelete;
 
 void Toast::show(const std::string& title, const std::string& message, u32 durationMs)
 {

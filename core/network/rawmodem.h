@@ -25,6 +25,10 @@ namespace net::modbba
 class RawModemService : public Service
 {
 public:
+	RawModemService(uint16_t port = 7657)
+		: port(port)
+	{}
+
 	bool start() override;
 	void stop() override;
 
@@ -32,7 +36,8 @@ public:
 	int readModem() override;
 	int modemAvailable() override;
 
-	void receiveEthFrame(const u8 *frame, u32 size) override {};
+private:
+	uint16_t port;
 };
 
 }

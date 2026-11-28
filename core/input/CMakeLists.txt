@@ -6,7 +6,9 @@ target_sources(${PROJECT_NAME} PRIVATE
         dreamlink/maplelink.cpp
         dreamlink/maplelink.h
         dreamlink/maplelinkregistry.cpp
-        dreamlink/maplelinkregistry.h)
+        dreamlink/maplelinkregistry.h
+        vmufs.cpp
+        vmufs.h)
 if (USE_DREAMLINK_DEVICES)
     target_sources(${PROJECT_NAME} PRIVATE
         dreamlink/dreampicoport.cpp

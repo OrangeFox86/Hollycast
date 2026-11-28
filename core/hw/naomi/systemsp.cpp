@@ -30,6 +30,7 @@
 #include "hw/holly/sb.h"
 #include "oslib/storage.h"
 #include "oslib/oslib.h"
+#include "oslib/directory.h"
 #include "cfg/option.h"
 #include "card_reader.h"
 #include "naomi_roms.h"
@@ -424,13 +425,7 @@ private:
 
 	void saveData()
 	{
-		FILE *f = nowide::fopen(getCardDataPath().c_str(), "wb");
-		if (f == nullptr) {
-			WARN_LOG(NAOMI, "Can't save RFID card: error %x", errno);
-			return;
-		}
-		fwrite(cardData.data(), 1, cardData.size(), f);
-		fclose(f);
+		safeFullSave(getCardDataPath(), cardData.data(), cardData.size());
 	}
 
 	u32 dinoShuffle(u32 v) {
@@ -675,7 +670,7 @@ private:
 	SerialPort *port;
 	std::deque<u8> toSend;
 	std::vector<u8> recvBuffer;
-	int schedId = 0;
+	int schedId;
 	u32 lastPosX = ~0;
 	u32 lastPosY = ~0;
 	bool lastButton = false;
