@@ -138,16 +138,19 @@ public final class InputDeviceManager implements InputManager.InputDeviceListene
 
     public void startListening(Context applicationContext)
     {
+        for (int id : knownDevices) {
+            joystickRemoved(id);
+        }
         knownDevices.clear();
         maple_port = 0;
         hasTouchscreen = applicationContext.getPackageManager().hasSystemFeature("android.hardware.touchscreen");
+        inputManager = (InputManager)applicationContext.getSystemService(Context.INPUT_SERVICE);
+        inputManager.registerInputDeviceListener(this, null);
+        usbManager = (UsbManager)applicationContext.getSystemService(Context.USB_SERVICE);
         if (hasTouchscreen)
         {
             joystickAdded(usbManager, VIRTUAL_GAMEPAD_ID, 0);
         }
-        inputManager = (InputManager)applicationContext.getSystemService(Context.INPUT_SERVICE);
-        inputManager.registerInputDeviceListener(this, null);
-        usbManager = (UsbManager)applicationContext.getSystemService(Context.USB_SERVICE);
 
         // Register to be notified when USB devices are attached
         ensureUsbDeviceReceiverRegistered();

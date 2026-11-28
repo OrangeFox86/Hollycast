@@ -315,6 +315,16 @@ static jni::Object find_usb_device_by_vid_pid_serial(
 				}
 			}
 
+			if (!hasPermission) {
+				// getSerialNumber() throws SecurityException without permission (API 29+), so don't even try
+				NOTICE_LOG(
+					INPUT,
+					"DreamPicoPort candidate skipped; permission not yet granted while looking for %s",
+					targetSerial.c_str()
+				);
+				continue;
+			}
+
 			jni::String deviceSerial(env->CallObjectMethod(device, getSerialNumberMethod));
 
 			jni::Throwable throwable(env->ExceptionOccurred());
@@ -328,7 +338,7 @@ static jni::Object find_usb_device_by_vid_pid_serial(
 				);
 				matches = false;
 			} else if (deviceSerial.isNull()) {
-				// Permission not yet granted, or device has no serial — can't match
+				// Device has no serial — can't match
 				NOTICE_LOG(
 					INPUT,
 					"DreamPicoPort candidate has null serial (hasPermission=%d) while looking for %s",
