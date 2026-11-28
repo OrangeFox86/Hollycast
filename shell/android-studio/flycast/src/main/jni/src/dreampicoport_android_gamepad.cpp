@@ -21,6 +21,8 @@
 #include <input/dreamlink/dreampicoport.h>
 #include <jni.h>
 
+#include <array>
+#include <cstdint>
 #include <optional>
 #include <unordered_map>
 #include <mutex>
@@ -45,6 +47,46 @@ static void close_usb_device_connection(JNIEnv *env, jobject connection)
 	}
 }
 
+//! Reads the firmware version of a USB device from the bcdDevice field of its device descriptor
+//! @param[in] env Local Java environment
+//! @param[in] connection An open UsbDeviceConnection object
+//! @return std::nullopt if the descriptor could not be read
+//! @return the version in the same format used by DreamPicoPort API (bcdDevice 0x0125 is version 1.2.5)
+static std::optional<std::array<std::uint8_t, 3>> get_firmware_version(JNIEnv *env, jobject connection)
+{
+	jni::Class connectionClass(env->GetObjectClass(connection));
+	jmethodID getRawDescriptorsMethod = env->GetMethodID(connectionClass, "getRawDescriptors", "()[B");
+	if (getRawDescriptorsMethod == nullptr)
+	{
+		env->ExceptionClear();
+		return std::nullopt;
+	}
+
+	jni::ByteArray descriptors(env->CallObjectMethod(connection, getRawDescriptorsMethod));
+	if (env->ExceptionCheck())
+	{
+		env->ExceptionClear();
+		return std::nullopt;
+	}
+
+	// The device descriptor is always first; bcdDevice is a little-endian 16-bit value at offset 12
+	static const size_t kBcdDeviceOffset = 12;
+	if (descriptors.isNull() || descriptors.size() < (kBcdDeviceOffset + 2))
+	{
+		return std::nullopt;
+	}
+
+	std::uint8_t bcd[2] = {};
+	descriptors.getData(bcd, kBcdDeviceOffset, sizeof(bcd));
+	const std::uint16_t bcdVer = static_cast<std::uint16_t>(bcd[0] | (bcd[1] << 8));
+
+	return std::array<std::uint8_t, 3>{
+		static_cast<std::uint8_t>((bcdVer >> 8) & 0xFF),
+		static_cast<std::uint8_t>((bcdVer >> 4) & 0x0F),
+		static_cast<std::uint8_t>(bcdVer & 0x0F)
+	};
+}
+
 //! A DreamPicoPort device which also holds a connection object associated with the connection to a DreamPicoPort
 class AndroidDreamPicoPort : public DreamPicoPort
 {
@@ -56,6 +98,8 @@ public:
 		intptr_t sys_dev = -1;
 		//! UsbDevice.getDeviceName() (the kernel device path) which this connection was opened for
 		std::string device_name = {};
+		//! Firmware version read from the device descriptor (std::nullopt if it couldn't be read)
+		std::optional<std::array<std::uint8_t, 3>> firmware_version = std::nullopt;
 
 		UsbDeviceConnection() = default;
 		UsbDeviceConnection(const UsbDeviceConnection&) = delete;
@@ -182,6 +226,7 @@ public:
 		newConnection->connection_obj = connection.globalRef<jni::Object>();
 		newConnection->sys_dev = (intptr_t)fd;
 		newConnection->device_name = deviceName;
+		newConnection->firmware_version = get_firmware_version(env, connection);
 
 		NOTICE_LOG(INPUT, "Opened new UsbDeviceConnection (fd %d) for %s", (int)fd, serial.c_str());
 
@@ -531,6 +576,21 @@ static std::optional<AndroidDreamPicoPort::ExtendedHardwareInfo> parse_hw_info(
 		return std::nullopt;
 	}
 
+	// The connection is opened first because the firmware version is needed to decide how to resolve the hardware bus
+	hwInfo.usb_device_connection =
+		AndroidDreamPicoPort::openUsbDeviceAndGetFd(env, usbManager, usbDev, hwInfo.base_info.serial_number);
+
+	if (!hwInfo.usb_device_connection)
+	{
+		ERROR_LOG(INPUT, "Failed to open file descriptor to DreamPicoPort device");
+		return std::nullopt;
+	}
+
+	// When known, DreamPicoPort reports "Firmware Update Required" without needing to connect. When unknown, the
+	// version is treated as supported and DreamPicoPort still validates the version when connecting.
+	hwInfo.base_info.firmware_version = hwInfo.usb_device_connection->firmware_version;
+	const bool firmwareTooOld = hwInfo.base_info.isFirmwareOutdated();
+
 	jni::Class inputDeviceClass(env->FindClass("android/view/InputDevice"));
 	if (inputDeviceClass.isNull())
 	{
@@ -623,29 +683,33 @@ static std::optional<AndroidDreamPicoPort::ExtendedHardwareInfo> parse_hw_info(
 		// Interfaces 0-3 correspond to the four gamepad ports. If only ports B and D are connected,
 		// their interface IDs would otherwise be seen as 0 and 1; remapping them to their true
 		// slot indices (1 and 3) keeps hardware_bus consistent with the physical port layout.
-		hwInfo.base_info.hardware_bus = get_nth_interface_id(env, usbDev, hwInfo.base_info.hardware_bus);
+		const int guessedBus = hwInfo.base_info.hardware_bus;
+		hwInfo.base_info.hardware_bus = get_nth_interface_id(env, usbDev, guessedBus);
 
-		// TODO: The min version is set to 1.2.5 for Android support, but a connection is needed for "update firmare"
-		//       message to be shown. There is also an edge case where version >= 1.2.5 and the preferred bus is not
-		//       correctly detected for some reason.
-		WARN_LOG(
-			INPUT,
-			"DreamPicoPort guessed hardware bus %i for controller - "
-			"please update firmware to 1.2.5 or later for more robust Android support",
-			hwInfo.base_info.hardware_bus
-		);
+		if (firmwareTooOld)
+		{
+			// The gamepad is still created so that the UI is able to show "Firmware Update Required" instead of a
+			// generic connection failure. DreamPicoPort will refuse to connect, so the bus is only used to identify
+			// this gamepad.
+			if (hwInfo.base_info.hardware_bus < 0)
+			{
+				hwInfo.base_info.hardware_bus = guessedBus;
+			}
+		}
+		else
+		{
+			// The firmware is new enough to report the hardware bus, so this is unexpected
+			WARN_LOG(
+				INPUT,
+				"DreamPicoPort could not determine hardware bus from the input descriptor of InputDevice %d; "
+				"guessed hardware bus %i",
+				id,
+				hwInfo.base_info.hardware_bus
+			);
+		}
 	}
 	else
 	{
-		return std::nullopt;
-	}
-
-	hwInfo.usb_device_connection =
-		AndroidDreamPicoPort::openUsbDeviceAndGetFd(env, usbManager, usbDev, hwInfo.base_info.serial_number);
-
-	if (!hwInfo.usb_device_connection)
-	{
-		ERROR_LOG(INPUT, "Failed to open file descriptor to DreamPicoPort device");
 		return std::nullopt;
 	}
 

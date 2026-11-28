@@ -875,6 +875,8 @@ DreamPicoPort::DreamPicoPort(int bus, HardwareInfo hw_info) :
     hw_info(hw_info),
     device_name(hw_info.getName())
 {
+    // A known outdated firmware is reported through getIssueDescription() without needing to connect
+    update_required = hw_info.isFirmwareOutdated();
 }
 
 // Need to define destructor here because of forward declaration of ApiDreamPicoPortComms
@@ -1098,7 +1100,7 @@ void DreamPicoPort::connect(bool autoReconnect) {
 
     internalConnect();
 
-    if (!isConnected() && autoReconnect) {
+    if (!isConnected() && autoReconnect && !isRetryPointless()) {
         // Retry again later
         scheduleConnectRetry();
     }
@@ -1232,6 +1234,24 @@ void DreamPicoPort::internalConnect() {
         return;
     }
 
+    if (hw_info.isFirmwareOutdated()) {
+        update_required = true;
+        WARN_LOG(
+            INPUT,
+            "DreamPicoPort[%s] connect skipped: device with serial \"%s\" uses version %i.%i.%i\n"
+            "Update DreamPicoPort firmware to version %i.%i.%i or later to enable peripheral connection",
+            getLocDesc().c_str(),
+            hw_info.serial_number.c_str(),
+            static_cast<int>((*hw_info.firmware_version)[0]),
+            static_cast<int>((*hw_info.firmware_version)[1]),
+            static_cast<int>((*hw_info.firmware_version)[2]),
+            static_cast<int>(hw_info.min_version[0]),
+            static_cast<int>(hw_info.min_version[1]),
+            static_cast<int>(hw_info.min_version[2])
+        );
+        return;
+    }
+
     // Attempt to connect to new API
     if (!hw_info.serial_number.empty()) {
         dpp_comms = std::make_unique<ApiDreamPicoPortComms>(hw_info, software_bus);
@@ -1332,11 +1352,15 @@ void DreamPicoPort::connectionCallback() {
     if (connect_requested && !isConnected()) {
         internalConnect();
 
-        if (!isConnected()) {
+        if (!isConnected() && !isRetryPointless()) {
             // Retry again later
             scheduleConnectRetry();
         }
     }
+}
+
+bool DreamPicoPort::isRetryPointless() const {
+    return (update_required);
 }
 
 const char* DreamPicoPort::fnToName(u32 fnCode) {

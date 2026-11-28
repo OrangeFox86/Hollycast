@@ -22,8 +22,10 @@
 #include "gamepad_dreamlink.h"
 #include "../mapping.h"
 
+#include <array>
 #include <cstdint>
 #include <chrono>
+#include <optional>
 #include <memory>
 #include <vector>
 #include <mutex>
@@ -48,6 +50,11 @@ public:
         intptr_t sys_dev = -1;
         //! The minimum required firmware version for this device
         std::array<std::uint8_t, 3> min_version = {1, 2, 1};
+        //! The firmware version when it is already known without needing to connect (std::nullopt if unknown)
+        std::optional<std::array<std::uint8_t, 3>> firmware_version = std::nullopt;
+
+        //! @return true iff the firmware version is known and is older than the minimum required version
+        bool isFirmwareOutdated() const { return firmware_version.has_value() && (*firmware_version < min_version); }
 
         //! @return The hardware port character identifier
         char getPortChar() const;
@@ -188,6 +195,9 @@ private:
 
     //! The connection callback executed from the UI thread
     void connectionCallback();
+
+    //! @return true if retrying connection would never succeed because the firmware needs to be updated
+    bool isRetryPointless() const;
 
     //! Converts a function code mask to function name
     //! @param[in] fnCode The function code mask
