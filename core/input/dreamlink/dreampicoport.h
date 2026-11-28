@@ -46,6 +46,8 @@ public:
         std::string serial_number;
         //! When set to a positive integer, this is the file descriptor that must be passed to libusb
         intptr_t sys_dev = -1;
+        //! The minimum required firmware version for this device
+        std::array<std::uint8_t, 3> min_version = {1, 2, 1};
 
         //! @return The hardware port character identifier
         char getPortChar() const;

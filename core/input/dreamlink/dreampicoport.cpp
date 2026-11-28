@@ -239,7 +239,13 @@ public:
                     getLocDesc().c_str(),
                     dpp_api_device->getLastErrorStr().c_str()
                 );
-                dpp_api_device.reset();
+
+                // The cached device may hold a stale handle (for example, re-enumerated on Android with a new file
+                // descriptor), so try again using the handle from hw_info
+                dpp_api_device = makeNewDppDevice(hw_info);
+                if (dpp_api_device) {
+                    all_dpp_api_devices[hw_info.serial_number] = dpp_api_device;
+                }
             }
         }
     }
@@ -363,6 +369,17 @@ private:
         if (hw_info.sys_dev >= 0)
         {
             newDev = dpp_api::DppDevice::open(hw_info.sys_dev);
+
+            if (!newDev) {
+                WARN_LOG(
+                    INPUT,
+                    "DreamPicoPort[%s] API connect failed: open failed for sys_dev [%d] with serial %s",
+                    getLocDesc().c_str(),
+                    hw_info.sys_dev,
+                    hw_info.serial_number.c_str()
+                );
+                return nullptr;
+            }
         }
         else
         {
@@ -371,30 +388,35 @@ private:
             dppFilter.minBcdDevice = 0;
 
             newDev = dpp_api::DppDevice::find(dppFilter);
+
+            if (!newDev) {
+                WARN_LOG(
+                    INPUT,
+                    "DreamPicoPort[%s] API connect failed: find failed for serial %s",
+                    getLocDesc().c_str(),
+                    hw_info.serial_number.c_str()
+                );
+                return nullptr;
+            }
         }
 
-        if (!newDev) {
-            WARN_LOG(
-                INPUT,
-                "DreamPicoPort[%s] API connect failed: find failed for serial %s",
-                getLocDesc().c_str(),
-                hw_info.serial_number.c_str()
-            );
-
-            return nullptr;
-        }
-        else if (newDev->getVersion() < std::array<std::uint8_t, 3>{1,2,1}) {
-            upgrade_required = true;
+        if (
             std::array<std::uint8_t, 3> ver = newDev->getVersion();
+            ver < hw_info.min_version
+        ) {
+            upgrade_required = true;
             WARN_LOG(
                 INPUT,
                 "DreamPicoPort[%s] API connect failed: device with serial \"%s\" uses version %i.%i.%i\n"
-                "Update DreamPicoPort firmware to version 1.2.1 or later to enable peripheral connection",
+                "Update DreamPicoPort firmware to version %i.%i.%i or later to enable peripheral connection",
                 getLocDesc().c_str(),
                 hw_info.serial_number.c_str(),
                 static_cast<int>(ver[0]),
                 static_cast<int>(ver[1]),
-                static_cast<int>(ver[2])
+                static_cast<int>(ver[2]),
+                static_cast<int>(hw_info.min_version[0]),
+                static_cast<int>(hw_info.min_version[1]),
+                static_cast<int>(hw_info.min_version[2])
             );
 
             return nullptr;
@@ -1280,6 +1302,8 @@ void DreamPicoPort::internalDisconnect() {
 }
 
 void DreamPicoPort::scheduleConnectRetry() {
+    // mutex is assumed to already be locked when this function is called
+
     if (connect_retry_scheduled) {
         // Already scheduled
         return;

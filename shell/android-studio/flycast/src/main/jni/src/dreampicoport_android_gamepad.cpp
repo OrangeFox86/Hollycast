@@ -26,6 +26,25 @@
 #include <mutex>
 #include <cmath>
 
+//! Explicitly closes a Java UsbDeviceConnection in order to release its file descriptor
+//! @param[in] env Local Java environment
+//! @param[in] connection The UsbDeviceConnection object to close
+static void close_usb_device_connection(JNIEnv *env, jobject connection)
+{
+	if (connection == nullptr) {
+		return;
+	}
+
+	jni::Class connectionClass(env->GetObjectClass(connection));
+	jmethodID closeMethod = env->GetMethodID(connectionClass, "close", "()V");
+	if (closeMethod != nullptr) {
+		env->CallVoidMethod(connection, closeMethod);
+	}
+	if (env->ExceptionCheck()) {
+		env->ExceptionClear();
+	}
+}
+
 //! A DreamPicoPort device which also holds a connection object associated with the connection to a DreamPicoPort
 class AndroidDreamPicoPort : public DreamPicoPort
 {
@@ -35,12 +54,26 @@ public:
 	{
 		jni::Object connection_obj = {};
 		intptr_t sys_dev = -1;
+		//! UsbDevice.getDeviceName() (the kernel device path) which this connection was opened for
+		std::string device_name = {};
+
+		UsbDeviceConnection() = default;
+		UsbDeviceConnection(const UsbDeviceConnection&) = delete;
+		UsbDeviceConnection& operator=(const UsbDeviceConnection&) = delete;
+
+		//! The file descriptor is only released once the Java object is closed; don't wait for garbage collection
+		~UsbDeviceConnection()
+		{
+			close_usb_device_connection(jni::env(), connection_obj);
+		}
 	};
 
 	//! Contains hardware information needed to connect to a DreamPicoPort
 	struct ExtendedHardwareInfo
 	{
-		HardwareInfo base_info;
+		// For Android, we set a minimum firmware version to ensure compatibility with the API.
+		// The DreamPicoPort class will force disconnection unless version is at least 1.2.5.
+		HardwareInfo base_info = {.min_version = {1, 2, 5}};
 		std::shared_ptr<UsbDeviceConnection> usb_device_connection = {};
 	};
 
@@ -56,6 +89,9 @@ public:
 	//! Destructor
 	~AndroidDreamPicoPort()
 	{
+		// libusb must release the file descriptor before the connection is closed, but the base class would
+		// otherwise only do this after this destructor body has run
+		disconnect();
 		// Ensure device connection is closed on destruction
 		usb_device_connection.reset();
 	}
@@ -80,15 +116,37 @@ public:
 
 		std::lock_guard<std::mutex> lock(lookupMutex);
 
+		std::string deviceName;
+
+		{
+			jni::Class usbDeviceClass(env->GetObjectClass(usbDev));
+			jmethodID getDeviceNameMethod = env->GetMethodID(usbDeviceClass, "getDeviceName", "()Ljava/lang/String;");
+			jni::String jDeviceName(env->CallObjectMethod(usbDev, getDeviceNameMethod));
+			if (!jDeviceName.isNull()) {
+				deviceName = jDeviceName.to_string();
+			}
+		}
+
 		auto iter = lookup.find(serial);
 		if (iter != lookup.end()) {
 			std::shared_ptr<UsbDeviceConnection> ptr = iter->second.lock();
-			if (ptr) {
+			if (ptr && ptr->device_name == deviceName) {
 				// Reuse existing connection from lookup
 				NOTICE_LOG(INPUT, "Reusing existing UsbDeviceConnection (fd %d) for %s", (int)ptr->sys_dev, serial.c_str());
 				return ptr;
 			}
-			// Weak pointer no longer valid; remove it
+			if (ptr) {
+				// Same serial but the device was re-enumerated, so the cached file descriptor is stale
+				NOTICE_LOG(
+					INPUT,
+					"Discarding stale UsbDeviceConnection (fd %d, '%s') for %s; device is now '%s'",
+					(int)ptr->sys_dev,
+					ptr->device_name.c_str(),
+					serial.c_str(),
+					deviceName.c_str()
+				);
+			}
+			// Weak pointer no longer valid or stale; remove it
 			lookup.erase(iter);
 		}
 
@@ -114,6 +172,7 @@ public:
 		if (fd < 0)
 		{
 			ERROR_LOG(INPUT, "Invalid file descritor received from UsbDeviceConnection");
+			close_usb_device_connection(env, connection);
 			return nullptr;
 		}
 
@@ -122,6 +181,7 @@ public:
 		// libusb will use the fd beyond the lifetime of this native call frame
 		newConnection->connection_obj = connection.globalRef<jni::Object>();
 		newConnection->sys_dev = (intptr_t)fd;
+		newConnection->device_name = deviceName;
 
 		NOTICE_LOG(INPUT, "Opened new UsbDeviceConnection (fd %d) for %s", (int)fd, serial.c_str());
 
@@ -555,6 +615,9 @@ static std::optional<AndroidDreamPicoPort::ExtendedHardwareInfo> parse_hw_info(
 		// slot indices (1 and 3) keeps hardware_bus consistent with the physical port layout.
 		hwInfo.base_info.hardware_bus = get_nth_interface_id(env, usbDev, hwInfo.base_info.hardware_bus);
 
+		// TODO: The min version is set to 1.2.5 for Android support, but a connection is needed for "update firmare"
+		//       message to be shown. There is also an edge case where version >= 1.2.5 and the preferred bus is not
+		//       correctly detected for some reason.
 		WARN_LOG(
 			INPUT,
 			"DreamPicoPort guessed hardware bus %i for controller - "
