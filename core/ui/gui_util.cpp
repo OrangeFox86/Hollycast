@@ -1194,7 +1194,10 @@ void ImguiVmuTexture::displayVmus(const ImVec2& pos)
 {
 	const ScaledVec2 size(VMU_WIDTH, VMU_HEIGHT);
 	const float padding = uiScaled(VMU_PADDING);
-	ImDrawList *dl = ImGui::GetForegroundDrawList();
+	// Draw in the current window rather than the foreground list so windows opened later (e.g. the
+	// settings popup) are rendered on top
+	ImDrawList *dl = ImGui::GetWindowDrawList();
+	dl->PushClipRect(ImVec2(0, 0), ImGui::GetIO().DisplaySize, false);
 	ImVec2 cpos(pos + ScaledVec2(2.f, 0));	// 96 pixels wide + 2 * 2 -> 100
 	for (int i = 0; i < 8; i++)
 	{
@@ -1208,6 +1211,7 @@ void ImguiVmuTexture::displayVmus(const ImVec2& pos)
 		dl->AddImage(texid, cpos, pos_b, ImVec2(0, 1), ImVec2(1, 0), 0x80ffffff);
 		cpos.y += size.y + padding;
 	}
+	dl->PopClipRect();
 }
 
 void Toast::show(const std::string& title, const std::string& message, u32 durationMs)
