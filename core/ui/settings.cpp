@@ -283,6 +283,8 @@ public:
 				ImGuiWindow* window = ImGui::GetCurrentWindow();
 				window->WorkRect.Max.x -= contentMargin;
 				window->ContentRegionRect.Max.x -= contentMargin;
+				// The default item width is based on the whole window width, so it would overrun the margin
+				ImGui::PushItemWidth(ImTrunc(ImGui::GetContentRegionAvail().x * 0.65f));
 			}
 		}
 
@@ -293,6 +295,7 @@ public:
 	{
 		if (contentMargin > 0.f)
 		{
+			ImGui::PopItemWidth();
 			ImGuiWindow* window = ImGui::GetCurrentWindow();
 			window->WorkRect.Max.x += contentMargin;
 			window->ContentRegionRect.Max.x += contentMargin;
