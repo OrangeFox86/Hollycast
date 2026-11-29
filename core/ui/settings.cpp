@@ -205,6 +205,7 @@ private:
 	const char* activeLabel = nullptr;
 	const char* nextFrameActiveLabel = nullptr;
 	float maxTabWidth;
+	float contentMargin = 0.f;
 
 	void EndHelper()
 	{
@@ -217,6 +218,11 @@ public:
 
 	VerticalTabBar(float maxTabWidth): maxTabWidth(maxTabWidth)
 	{}
+
+	// Rows are limited to maxContentWidth; any extra width becomes margins on the left and right,
+	// up to maxMargin each. These are unscaled values.
+	float maxContentWidth = 600.f;
+	float maxMargin = 300.f;
 
 	float TabBarWidth()
 	{
@@ -267,6 +273,17 @@ public:
 			ImGui::EndChild(); // ##verticalTabBar
 			ImGui::SameLine();
 			ImGui::BeginChild(label, ImVec2(0, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling);
+
+			contentMargin = ImClamp((ImGui::GetContentRegionAvail().x - uiScaled(maxContentWidth)) / 2,
+					0.f, uiScaled(maxMargin));
+			if (contentMargin > 0.f)
+			{
+				ImGui::Indent(contentMargin);
+				// GetContentRegionAvail() uses ContentRegionRect outside of tables/columns
+				ImGuiWindow* window = ImGui::GetCurrentWindow();
+				window->WorkRect.Max.x -= contentMargin;
+				window->ContentRegionRect.Max.x -= contentMargin;
+			}
 		}
 
 		return isActiveTab;
@@ -274,6 +291,13 @@ public:
 
 	void EndTab()
 	{
+		if (contentMargin > 0.f)
+		{
+			ImGuiWindow* window = ImGui::GetCurrentWindow();
+			window->WorkRect.Max.x += contentMargin;
+			window->ContentRegionRect.Max.x += contentMargin;
+			ImGui::Unindent(contentMargin);
+		}
 		scrollWhenDraggingOnVoid();
 		windowDragScroll();
 		ImGui::EndChild(); // 'label' (active tab)
@@ -366,7 +390,7 @@ void gui_display_settings()
 	static std::array<std::array<bool, 2>, 4> expDevicesChanges;
 	static VerticalTabBar settingsTabBar(155.0f); // Set width of the tab bar here
 	static constexpr float minContentWidth = 600.f;  // Min width of the content pane
-	static constexpr float maxContentWidth = 800.f; // Max width of the content pane
+	static constexpr float maxContentWidth = 1200.f; // Max width of the content pane
 	static const float minSettingsWidth =
 		settingsTabBar.TabBarWidth() + ImGui::GetStyle().ItemSpacing.x + uiScaled(minContentWidth);
 	static const float maxSettingsWidth =
