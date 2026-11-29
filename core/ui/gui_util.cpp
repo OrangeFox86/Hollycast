@@ -319,10 +319,10 @@ float gui_SelectableWidth()
 	//    ▲                          ▲     ▲                ▲
 	//    │                          │     │                │
 	// startX            selectableEndX   rowEndX         endX
-	float startX = ImGui::GetWindowPos().x + ImGui::GetCursorStartPos().x;
 	float endX = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
 
-	float rowEndX = startX + ImMin(endX - startX, gui_RowMaxWidth());
+	// Rows fill the available width so values line up with the right side of the pane
+	float rowEndX = endX;
 	float selectableEndX = rowEndX - gui_RowHeight() - ImGui::GetStyle().ItemSpacing.x;
 	float selectableWidth = selectableEndX - ImGui::GetCursorScreenPos().x;
 	return selectableWidth;
@@ -828,7 +828,8 @@ static void renderFolderListEntry(const char* path, bool* outDelete)
 
 	float buttonHeight = ImGui::GetFrameHeight();
 	ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
-	std::string pathEllipsis = middleEllipsis(std::string(path), selectableWidth - buttonsWidth - groupPaddingH);
+	std::string pathEllipsis = middleEllipsis(std::string(path),
+			selectableWidth - buttonsWidth - groupPaddingH * 2 - ImGui::GetStyle().ItemSpacing.x);
 
 	float pathTextWidth = ImGui::CalcTextSize(pathEllipsis.c_str()).x;
 	ImVec2 beforePathPos = ImGui::GetCursorScreenPos();
@@ -841,6 +842,11 @@ static void renderFolderListEntry(const char* path, bool* outDelete)
 	ImGui::AlignTextToFramePadding();
 	ImGui::TextUnformatted(pathEllipsis.c_str());
 	ImGui::PopFont();
+
+	// Stretch the entry to the full row width, pushing the buttons to the right
+	ImGui::SameLine();
+	ImGui::Dummy(ImVec2(ImMax(0.f, selectableWidth - groupPaddingH * 2 - pathTextWidth
+			- ImGui::GetStyle().ItemSpacing.x - buttonsWidth), 0));
 
 	if (os_OpenFolderSupported)
 	{

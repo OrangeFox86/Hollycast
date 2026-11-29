@@ -25,6 +25,7 @@
 #include "hw/maple/maple_if.h"
 #include "imgui_stdlib.h"
 #include "input/dreampotato.h"
+#include <algorithm>
 
 #ifdef GDB_SERVER
 #include "hw/mem/addrspace.h"
@@ -364,17 +365,26 @@ void gui_display_settings()
 	static std::array<bool, 4> mapleDevicesChanges;
 	static std::array<std::array<bool, 2>, 4> expDevicesChanges;
 	static VerticalTabBar settingsTabBar(155.0f); // Set width of the tab bar here
-	static constexpr float maxContentWidth = 600.f; // Max width of the content pane
+	static constexpr float minContentWidth = 600.f;  // Min width of the content pane
+	static constexpr float maxContentWidth = 800.f; // Max width of the content pane
+	static const float minSettingsWidth =
+		settingsTabBar.TabBarWidth() + ImGui::GetStyle().ItemSpacing.x + uiScaled(minContentWidth);
 	static const float maxSettingsWidth =
 		settingsTabBar.TabBarWidth() + ImGui::GetStyle().ItemSpacing.x + uiScaled(maxContentWidth);
 
 	// Floating window over the dimmed previous pane. The caller draws the previous pane first.
 	const float topBottomMargin = uiScaled(60.f); // Total margin, split evenly above and below
+	const float sideMargin = uiScaled(60.f);      // Total margin, split evenly left and right
 	const float areaWidth = ImGui::GetIO().DisplaySize.x - insetLeft - insetRight;
 	const float areaHeight = ImGui::GetIO().DisplaySize.y - insetTop - insetBottom;
-	const float windowWidth = maxSettingsWidth + ImGui::GetStyle().WindowPadding.x * 2;
+	const float windowPadding = ImGui::GetStyle().WindowPadding.x * 2;
+	const float minWindowWidth = minSettingsWidth + windowPadding;
+	const float maxWindowWidth = maxSettingsWidth + windowPadding;
 	const float windowHeight = areaHeight - topBottomMargin;
-	const bool floating = areaWidth >= windowWidth + uiScaled(60.f) && windowHeight >= uiScaled(500.f);
+	// Float only when the minimum width fits; otherwise fill the whole area
+	const bool floating = areaWidth >= minWindowWidth + sideMargin && windowHeight >= uiScaled(500.f);
+	// When floating, grow with the available width up to the maximum
+	const float windowWidth = std::min(areaWidth - sideMargin, maxWindowWidth);
 	ImVec2 windowSize = floating ? ImVec2(windowWidth, windowHeight) : ImVec2(areaWidth, areaHeight);
 	ImGui::SetNextWindowPos(ImVec2(insetLeft + areaWidth * 0.5f, insetTop + areaHeight * 0.5f),
 			ImGuiCond_Always, ImVec2(0.5f, 0.5f));
