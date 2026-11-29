@@ -25,6 +25,7 @@
 using namespace i18n;
 
 void gui_display_settings();
+void gui_close_settings_popup();
 void gui_settings_general();
 void applyCurrentTheme();
 void addContentPath(bool start);

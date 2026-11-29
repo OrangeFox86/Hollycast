@@ -346,6 +346,19 @@ void gui_display_settings_header(ImVec2 normal_padding, std::array<bool, 4>& map
 	ImGui::PopFont();
 }
 
+static constexpr const char *settingsPopupName = "SettingsPopup";
+
+static ImGuiID settingsPopupId()
+{
+	return ImGui::GetID((std::string("###") + settingsPopupName).c_str());
+}
+
+void gui_close_settings_popup()
+{
+	if (ImGui::IsPopupOpen(settingsPopupId(), ImGuiPopupFlags_None))
+		ImGui::ClosePopupToLevel(0, true);
+}
+
 void gui_display_settings()
 {
 	static std::array<bool, 4> mapleDevicesChanges;
@@ -355,21 +368,33 @@ void gui_display_settings()
 	static const float maxSettingsWidth =
 		settingsTabBar.TabBarWidth() + ImGui::GetStyle().ItemSpacing.x + uiScaled(maxContentWidth);
 
-	fullScreenWindow(false);
+	// Floating window over the dimmed previous pane. The caller draws the previous pane first.
+	const float topBottomMargin = uiScaled(60.f); // Total margin, split evenly above and below
+	const float areaWidth = ImGui::GetIO().DisplaySize.x - insetLeft - insetRight;
+	const float areaHeight = ImGui::GetIO().DisplaySize.y - insetTop - insetBottom;
+	const float windowWidth = maxSettingsWidth + ImGui::GetStyle().WindowPadding.x * 2;
+	const float windowHeight = areaHeight - topBottomMargin;
+	const bool floating = areaWidth >= windowWidth + uiScaled(60.f) && windowHeight >= uiScaled(500.f);
+	ImVec2 windowSize = floating ? ImVec2(windowWidth, windowHeight) : ImVec2(areaWidth, areaHeight);
+	ImGui::SetNextWindowPos(ImVec2(insetLeft + areaWidth * 0.5f, insetTop + areaHeight * 0.5f),
+			ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+	ImGui::SetNextWindowSize(windowSize);
 
-	// Narrow the window so its title bar spans exactly the two panes, centered on screen
-	{
-		float areaWidth = ImGui::GetIO().DisplaySize.x - insetLeft - insetRight;
-		float windowWidth = ImMin(areaWidth, maxSettingsWidth + ImGui::GetStyle().WindowPadding.x * 2);
-		ImGui::SetNextWindowPos(ImVec2(insetLeft + (areaWidth - windowWidth) * 0.5f, insetTop));
-		ImGui::SetNextWindowSize(ImVec2(windowWidth, ImGui::GetIO().DisplaySize.y - insetTop - insetBottom));
-	}
-
-	ImguiStyleVar _(ImGuiStyleVar_WindowRounding, 0);
+	ImguiStyleVar _(ImGuiStyleVar_PopupRounding, floating ? ImGui::GetStyle().WindowRounding : 0.f);
 	ImguiStyleVar titleAlign(ImGuiStyleVar_WindowTitleAlign, ImVec2(0.5f, 0.5f));
 
-    ImGui::Begin(T("Settings"), nullptr, ImGuiWindowFlags_DragScrolling | ImGuiWindowFlags_NoResize
-			| ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse);
+	if (!ImGui::IsPopupOpen(settingsPopupId(), ImGuiPopupFlags_None))
+		ImGui::OpenPopup(settingsPopupId());
+	ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ImVec4(0.f, 0.f, 0.f, 0.5f));
+	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
+	const std::string popupName = std::string(T("Settings")) + "###" + settingsPopupName;
+	bool popupVisible = ImGui::BeginPopupModal(popupName.c_str(), nullptr,
+			ImGuiWindowFlags_DragScrolling | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove
+			| ImGuiWindowFlags_NoCollapse);
+	ImGui::PopStyleColor(2);
+	if (!popupVisible)
+		return;
+
 	ImVec2 normal_padding = ImGui::GetStyle().FramePadding;
 
 	if (ImGui::GetContentRegionAvail().x >= uiScaled(650.f))
@@ -378,8 +403,8 @@ void gui_display_settings()
 		// low width
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ScaledVec2(4, 6));
 
-    if (settingsTabBar.BeginTabBar("settings"))
-    {
+	if (settingsTabBar.BeginTabBar("settings"))
+	{
 		gui_display_settings_header(normal_padding, mapleDevicesChanges, expDevicesChanges);
 
 		if (settingsTabBar.BeginTab(ICON_FA_TOOLBOX, "General"))
@@ -441,11 +466,11 @@ void gui_display_settings()
 			settingsTabBar.EndTab();
 		}
 		settingsTabBar.EndTabBar();
-    }
+	}
 	ImGui::PopStyleVar();
 
-    scrollWhenDraggingOnVoid();
-    windowDragScroll();
-    ImGui::End();
+	scrollWhenDraggingOnVoid();
+	windowDragScroll();
+	ImGui::EndPopup();
 }
 
