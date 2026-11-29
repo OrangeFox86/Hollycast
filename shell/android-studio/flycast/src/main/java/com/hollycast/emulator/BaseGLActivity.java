@@ -33,6 +33,7 @@ import com.hollycast.emulator.emu.HttpClient;
 import com.hollycast.emulator.emu.JNIdc;
 import com.hollycast.emulator.periph.InputDeviceManager;
 import com.hollycast.emulator.periph.SipEmulator;
+import com.hollycast.emulator.vmu.SecondaryDisplayManager;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -59,6 +60,7 @@ public abstract class BaseGLActivity extends Activity implements ActivityCompat.
     private String pendingIntentUrl;
     private boolean hasKeyboard = false;
     private AndroidStorage storage;
+    private SecondaryDisplayManager secondaryDisplayManager;
 
     protected void handleIncomingIntent(@Nullable Intent intent) {
         if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) {
@@ -151,6 +153,7 @@ public abstract class BaseGLActivity extends Activity implements ActivityCompat.
         InputDeviceManager.getInstance().startListening(getApplicationContext());
         register(this);
         audioBackend = new AudioBackend();
+        secondaryDisplayManager = new SecondaryDisplayManager(this);
         onConfigurationChanged(getResources().getConfiguration());
 
         // Back button handling on Android 13+
@@ -222,6 +225,8 @@ public abstract class BaseGLActivity extends Activity implements ActivityCompat.
         paused = true;
         InputDeviceManager.getInstance().stopListening();
         register(null);
+        if (secondaryDisplayManager != null)
+            secondaryDisplayManager.stop();
         if (audioBackend != null)
             audioBackend.release();
         Emulator.setCurrentActivity(null);
@@ -233,6 +238,8 @@ public abstract class BaseGLActivity extends Activity implements ActivityCompat.
         super.onPause();
         resumedCalled = false;
         handleStateChange(true);
+        if (secondaryDisplayManager != null)
+            secondaryDisplayManager.stop();
     }
 
     @Override
@@ -240,6 +247,8 @@ public abstract class BaseGLActivity extends Activity implements ActivityCompat.
         super.onResume();
         resumedCalled = true;
         handleStateChange(false);
+        if (secondaryDisplayManager != null)
+            secondaryDisplayManager.start();
     }
 
     @Override
@@ -480,7 +489,18 @@ public abstract class BaseGLActivity extends Activity implements ActivityCompat.
                     getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
                 else
                     getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                // The secondary display option may have been changed in the settings
+                if (secondaryDisplayManager != null)
+                    secondaryDisplayManager.update();
             }
+        });
+    }
+
+    // Called from native code when a game is loaded or unloaded
+    public void onGameLoaded(boolean loaded) {
+        runOnUiThread(() -> {
+            if (secondaryDisplayManager != null)
+                secondaryDisplayManager.setGameLoaded(loaded);
         });
     }
 
