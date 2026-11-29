@@ -240,7 +240,8 @@ static void mcfg_Create(MapleDeviceType type, u32 bus, u32 port, s32 player_num 
 		return;
 
 	std::shared_ptr<maple_device> dev = maple_Create(type);
-	dev->Setup(bus, port, player_num);
+	if (dev != nullptr)
+		dev->Setup(bus, port, player_num);
 }
 
 void createDreamLinkDevices(
@@ -596,6 +597,13 @@ void mcfg_CreateDevices()
 // Don't destroy the JVS MIE or DreamLink if full is false
 void mcfg_DestroyDevices(bool full)
 {
+	if (full && config::MultiboardSlaves <= 1
+			&& (settings.content.gameId == " DERBY OWNERS CLUB WE ---------"
+				|| settings.content.gameId == " DERBY OWNERS CLUB ------------"
+				|| settings.content.gameId == " DERBY OWNERS CLUB II-----------"))
+	{
+		card_reader::term();
+	}
 	for (int i = 0; i < MAPLE_PORTS; i++)
 		for (int j = 0; j < MAPLE_DEVS_PER_PORT; j++)
 		{

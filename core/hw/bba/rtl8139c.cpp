@@ -699,18 +699,20 @@ static void rtl8139_write_buffer(RTL8139State *s, const void *buf, int size)
     s->RxBufAddr += size;
 }
 
+bool rtl8139_enabled(RTL8139State *s)
+{
+    return s->clock_enabled && rtl8139_receiver_enabled(s);
+}
+
 #define MIN_BUF_SIZE 60
 
 bool rtl8139_can_receive(RTL8139State *s)
 {
     int avail;
 
-    /* Receive (drop) packets if card is disabled.  */
-    if (!s->clock_enabled) {
-        return true;
-    }
-    if (!rtl8139_receiver_enabled(s)) {
-        return true;
+    /* Can't receive packets if board is disabled.  */
+    if (!rtl8139_enabled(s)) {
+        return false;
     }
 
     avail = MOD2(s->RxBufferSize + s->RxBufPtr - s->RxBufAddr,
@@ -2411,6 +2413,25 @@ void rtl8139_serialize(RTL8139State *s, Serializer& ser)
 
 bool rtl8139_deserialize(RTL8139State *s, Deserializer& deser)
 {
+	if (s == nullptr)
+	{
+		deser.skip(256 * 3 + sizeof(PCIDevice::io_regions)
+				+ 8 + 8 + 4 * 4 + 4 * 4
+				+ 4 + 4 + 4 + 4
+				+ 2 + 2
+				+ 4 + 4 + 4 + 2
+				+ 6
+				+ 2
+				+ 2
+				+ 5 * 2
+				+ sizeof(MACAddr)
+				+ 4
+				+ sizeof(EEprom9346::contents) + sizeof(EEprom9346::mode) + sizeof(EEprom9346::tick)
+				+ sizeof(EEprom9346::address) + sizeof(EEprom9346::input) + sizeof(EEprom9346::output) + 4
+				+ 4 + 4 + 8
+				+ 12);
+		return false;
+	}
 	deser.deserialize(s->parent_obj.config, 256);
 	deser.deserialize(s->parent_obj.cmask, 256);
 	deser.deserialize(s->parent_obj.wmask, 256);

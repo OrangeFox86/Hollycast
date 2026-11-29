@@ -17,14 +17,14 @@
     along with Flycast.  If not, see <https://www.gnu.org/licenses/>.
 */
 #include "directory.h"
-#ifdef NOWIDE_WINDOWS
 #include "types.h"
-#include "nowide/stackstring.hpp"
 #include <string>
+#ifdef NOWIDE_WINDOWS
+#include "nowide/stackstring.hpp"
 #include <cstring>
 
-#ifdef TARGET_UWP
 #include <windows.h>
+#ifdef TARGET_UWP
 // Define dirent type constants if not already defined
 #ifndef DT_DIR
 #define DT_DIR 4
@@ -283,7 +283,12 @@ int rename(const char *oldpath, const char *newpath)
     	errno = EINVAL;
     	return -1;
     }
-	return ::_wrename(woldpath.get(), wnewpath.get());
+	// _wrename() fails when newpath exists. Replace it, as POSIX rename() does.
+	if (!MoveFileExW(woldpath.get(), wnewpath.get(), MOVEFILE_REPLACE_EXISTING)) {
+		errno = GetLastError() == ERROR_FILE_NOT_FOUND ? ENOENT : EACCES;
+		return -1;
+	}
+	return 0;
 }
 
 int unlink(const char *path)
@@ -299,3 +304,33 @@ int unlink(const char *path)
 }	// namespace flycast
 #endif	// NOWIDE_WINDOWS
 
+
+bool safeFullSave(const std::string& path, const void *data, size_t len)
+{
+	// Write to a temp file next to the real one, then rename it over the real
+	// path, so the file on disk is always either the previous image or the new
+	// one: a crash or kill during the write leaves the previous save intact.
+	const std::string tmpFile = path + ".tmp";
+	FILE *f = nowide::fopen(tmpFile.c_str(), "wb");
+	if (f == nullptr)
+	{
+		ERROR_LOG(COMMON, "Cannot open temp save file '%s'", tmpFile.c_str());
+		return false;
+	}
+	bool ok = std::fwrite(data, 1, len, f) == len;
+	std::fclose(f);
+	if (!ok)
+	{
+		ERROR_LOG(COMMON, "Failed or truncated write to file '%s'", tmpFile.c_str());
+		flycast::unlink(tmpFile.c_str());
+		return false;
+	}
+	// Commit. On failure the previous file is still there.
+	if (flycast::rename(tmpFile.c_str(), path.c_str()) != 0)
+	{
+		ERROR_LOG(COMMON, "Failed to commit file (rename '%s' -> '%s')", tmpFile.c_str(), path.c_str());
+		flycast::unlink(tmpFile.c_str());
+		return false;
+	}
+	return true;
+}

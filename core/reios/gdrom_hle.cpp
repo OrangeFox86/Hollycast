@@ -138,8 +138,7 @@ void gdrom_hle_reset() {
 
 void reios_term()
 {
-	if (schedId != -1)
-		sh4_sched_unregister(schedId);
+	sh4_sched_unregister(schedId);
 	schedId = -1;
 }
 
@@ -187,7 +186,7 @@ static void readSectors(u32 addr, u32 sector, u32 count, bool virtualAddr)
 	gd_hle_state.cur_sector = sector + count - 1;
 	if (!virtualAddr || !mmu_enabled())
 	{
-		u8 * pDst = GetMemPtr(addr, 0);
+		u8 * pDst = GetMemPtr(addr, count * 2048);
 
 		if (pDst != NULL)
 		{

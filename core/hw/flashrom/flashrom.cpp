@@ -18,6 +18,7 @@
 #include "oslib/oslib.h"
 #include "stdclass.h"
 #include "oslib/storage.h"
+#include "oslib/directory.h"
 
 bool MemChip::Load(const std::string& file)
 {
@@ -40,17 +41,8 @@ void MemChip::Load(const u8 *data, size_t size)
 	memcpy(this->data + write_protect_size, data, this->size - write_protect_size);
 }
 
-void WritableChip::Save(const std::string& file)
-{
-	FILE *f = nowide::fopen(file.c_str(), "wb");
-	if (f == nullptr)
-	{
-		ERROR_LOG(FLASHROM, "Cannot save flash/nvmem to file '%s'", file.c_str());
-		return;
-	}
-	if (std::fwrite(data + write_protect_size, 1, size - write_protect_size, f) != size - write_protect_size)
-		ERROR_LOG(FLASHROM, "Failed or truncated write to flash file '%s'", file.c_str());
-	std::fclose(f);
+void WritableChip::Save(const std::string& file) {
+	safeFullSave(file, data + write_protect_size, size - write_protect_size);
 }
 
 bool MemChip::Load(const std::string &prefix, const std::string &names_ro, const std::string &title)

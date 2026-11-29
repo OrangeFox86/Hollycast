@@ -208,7 +208,8 @@ void cResetEvent::Wait()
     state = false;
 }
 
-#if defined(__ANDROID__) && (HOST_CPU == CPU_ARM64 || HOST_CPU == CPU_X64)
+#if (defined(__ANDROID__) && (HOST_CPU == CPU_ARM64 || HOST_CPU == CPU_X64)) \
+	|| (defined(__linux__) && HOST_CPU == CPU_ARM64)
 const unsigned long PAGE_SIZE = (unsigned long)sysconf(_SC_PAGESIZE);
 #endif
 
@@ -264,3 +265,13 @@ std::string timeToShortDateTimeString(time_t time) {
 	return i18n::formatShortDateTime(time);
 }
 
+
+MD5Sum& MD5Sum::add(hostfs::File *file)
+{
+	file->seek(0, SEEK_SET);
+	char buf[4096];
+	size_t len;
+	while ((len = file->read(buf, 1, sizeof(buf))) > 0)
+		MD5_Update(&ctx, buf, (unsigned long)len);
+	return *this;
+}

@@ -94,8 +94,9 @@ static void map_area4(u32 base)
 template <class T>
 T DYNACALL ReadMem_extdev_T(u32 addr)
 {
-	INFO_LOG(SH4, "Read ext. device (Area 5) undefined @ %08x", addr);
-	return (T)0;
+	INFO_LOG(SH4, "Read<%d> ext. device (Area 5) undefined @ %08x", (int)sizeof(T), addr);
+	// This is what real hw returns
+	return (T)((addr >> 16) & 0x1fff);
 }
 
 //Write Ext.Device
@@ -182,15 +183,10 @@ void mem_Init()
 }
 
 //Reset Sysmem/Regs -- Pvr is not changed , bios/flash are not zeroed out
-void mem_Reset(bool hard)
+void mem_Reset()
 {
-	//mem is reset on hard restart (power on), not soft reset
-	if (hard)
-		mem_b.zero();
-
-	//Reset registers
-	sh4_area0_Reset(hard);
-	sh4_mmr_reset(hard);
+	sh4_area0_Reset();
+	sh4_mmr_reset();
 }
 
 void mem_Term()

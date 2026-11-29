@@ -11,14 +11,17 @@
 #include <thread>
 #include <vector>
 #include <functional>
+#include <type_traits>
 #include <cassert>
 #include <ctime>
 
 #if defined(__ANDROID__)
 #undef PAGE_MASK
 #endif
-#if defined(__ANDROID__) && (HOST_CPU == CPU_ARM64 || HOST_CPU == CPU_X64)
+#if (defined(__ANDROID__) && (HOST_CPU == CPU_ARM64 || HOST_CPU == CPU_X64)) \
+	|| (defined(__linux__) && HOST_CPU == CPU_ARM64)
 #undef PAGE_SIZE
+#undef PAGE_MASK
 extern const unsigned long PAGE_SIZE;
 #define MAX_PAGE_SIZE 16384
 #elif defined(__APPLE__) && defined(__aarch64__)
@@ -190,6 +193,10 @@ std::string strprintf(const char *format, Args ... args)
 	return out;
 }
 
+namespace hostfs {
+class File;
+}
+
 class MD5Sum
 {
 	MD5_CTX ctx;
@@ -213,8 +220,11 @@ public:
 		return *this;
 	}
 
+	MD5Sum& add(hostfs::File *file);
+
 	template<typename T>
 	MD5Sum& add(const T& v) {
+		static_assert(!std::is_pointer<T>::value, "MD5Sum::add() would hash the pointer value, not the data it points to");
 		MD5_Update(&ctx, &v, (unsigned long)sizeof(T));
 		return *this;
 	}

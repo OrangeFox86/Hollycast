@@ -869,7 +869,6 @@ void gui_load_game()
 	if (!config::HideLegacyNaomiRoms)
 	{
 		picker->FileTypeFilter->Append(".bin");
-		picker->FileTypeFilter->Append(".lst");
 		picker->FileTypeFilter->Append(".dat");
 	}
 	picker->SuggestedStartLocation = Pickers::PickerLocationId::DocumentsLibrary;
@@ -1435,6 +1434,7 @@ void gui_display_ui()
 	gui_endFrame(gui_open);
 	uiThreadRunner.execTasks(std::chrono::steady_clock::now());
 	ImguiFileTexture::resetLoadCount();
+	ImguiVmsFileTexture::deleteTextures();
 
 	if (gui_state == GuiState::Closed)
 		emu.start();

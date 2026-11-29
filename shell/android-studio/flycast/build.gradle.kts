@@ -10,18 +10,16 @@ fun gitVersionName(): String {
 
 android {
     namespace = "com.hollycast.emulator"
-    ndkVersion = "29.0.14206865"
+    ndkVersion = "30.0.16248370"
     compileSdk {
-        version = release(36) {
-            minorApiLevel = 1
-        }
+        version = release(37)
     }
 
     defaultConfig {
         applicationId = "com.hollycast.emulator"
-        minSdk = 21
-        targetSdk = 36
-        versionCode = 8
+        minSdk = 24
+        targetSdk = 37
+        versionCode = 10
         versionName = gitVersionName()
         vectorDrawables.useSupportLibrary = true
 

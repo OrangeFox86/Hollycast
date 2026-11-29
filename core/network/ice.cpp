@@ -16,6 +16,7 @@
     You should have received a copy of the GNU General Public License
     along with Flycast.  If not, see <https://www.gnu.org/licenses/>.
  */
+#if !defined(LIBRETRO) || !defined(__ANDROID__)
 #include "ice.h"
 #include "types.h"
 #include "oslib/http_client.h"
@@ -60,6 +61,7 @@ STUNConfig STUNConfig::get()
 	return cfg;
 }
 }
+#endif // !LIBRETRO || !__ANDROID__
 
 #if defined(USE_ICE) && defined(USE_WEBSOCKET)
 #include "hw/sh4/modules/modules.h"
@@ -694,8 +696,7 @@ class StandardPipe : public IcePipe
 public:
 	StandardPipe(IceSession& ice) : IcePipe(ice) {}
 	~StandardPipe() {
-		if (sh4SchedId != -1)
-			sh4_sched_unregister(sh4SchedId);
+		sh4_sched_unregister(sh4SchedId);
 	}
 
 	void onWrite() override
@@ -827,8 +828,7 @@ class VonotPipe : public IcePipe
 public:
 	VonotPipe(IceSession& ice) : IcePipe(ice) {}
 	~VonotPipe() {
-		if (sh4SchedId != -1)
-			sh4_sched_unregister(sh4SchedId);
+		sh4_sched_unregister(sh4SchedId);
 	}
 
 	void onWrite() override
