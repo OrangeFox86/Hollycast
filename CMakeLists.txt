@@ -131,7 +131,7 @@ if(WEBOS)
 endif()
 
 if(IOS OR NINTENDO_SWITCH OR LIBRETRO)
-	# DreamLink only available for non-mobile Linux, MacOS, and Windows
+	# DreamLink only available for Android, Linux, MacOS, and Windows
 	set(USE_DREAMLINK_DEVICES OFF CACHE BOOL "Force DreamLink devices off" FORCE)
 endif()
 
