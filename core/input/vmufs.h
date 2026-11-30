@@ -22,9 +22,11 @@
 #include <array>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <optional>
 #include <vector>
 #include "hw/maple/maple_devs.h"
+#include "hw/maple/maple_if.h"
 #include "types.h"
 
 namespace vmufs
@@ -46,16 +48,29 @@ namespace vmufs
 
     class FileSystem
     {
-        //! Underlying maple device. We try to treat this as a black box which we talk to via 'RawDma()'.
-        maple_base* const vmuDevice;
+        //! Controller port between A=0 and D=3 of the associated maple device.
+        const int bus;
+
+        //! Port between 0 and 1 of the associated maple device.
+        const int port;
+
+        //! Underlying maple device. Can be null. We try to treat this as a black box which we talk to via 'RawDma()'.
+        // Note: the device can be null, and, can also change between frames.
+        std::shared_ptr<maple_base> vmuDevice;
         //! Most recently seen content version of the 'vmuDevice'.
         u32 reconnectVersion = 0;
         //! Read blocks cached from the underlying device.
         // Note: a map is used rather than an array because we anticipate most blocks will not be used most of the time.
         std::map<u16, std::array<u8, vmufs::BlockSize>> flashBlocks;
+
+        static std::shared_ptr<maple_base> GetVmuDevice(int bus, int port)
+        {
+            return std::dynamic_pointer_cast<maple_base>(MapleDevices[bus][port]);
+        }
+
     public:
-        explicit FileSystem(maple_base* vmuDevice)
-            : vmuDevice(vmuDevice) { }
+        explicit FileSystem(int bus, int port)
+            : bus(bus), port(port), vmuDevice(GetVmuDevice(bus, port)) { }
 
         // Prevent copying/moving.
         FileSystem(const FileSystem&) = delete;
@@ -73,7 +88,7 @@ namespace vmufs
         bool IsDeviceLinked();
         //! Indicates this FileSystem is ready to observe new content changes.
         // This step is required to prevent observing an inconsistent state when a remote VMU changes mid-frame
-        bool UpdateReconnectVersion();
+        bool CheckExternalChanges();
         //! Note: this invalidates all pointers received from associated APIs such as GetBlock.
         void ClearCachedBlocks();
         bool operator!=(FileSystem& other);

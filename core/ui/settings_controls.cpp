@@ -1199,10 +1199,7 @@ public:
 		FinalizeMapleChanges();
 		mcfg_CreateDevices();
 
-		maple_base* dev = dynamic_cast<maple_base*>(MapleDevices[bus][port].get());
-		if (dev != nullptr)
-			vmuFiles.push_back(std::make_unique<vmufs::FileSystem>(dev));
-
+		vmuFiles.push_back(std::make_unique<vmufs::FileSystem>(bus, port));
 		ImGui::OpenPopup(T("VMU Manager"));
 	}
 
@@ -1226,7 +1223,7 @@ public:
 
 		vmufs::FileSystem& fileSystem = *vmuFiles.front();
 		bool deviceDisconnected = !fileSystem.IsDeviceLinked();
-		bool reconnected = fileSystem.UpdateReconnectVersion();
+		bool reconnected = fileSystem.CheckExternalChanges();
 		if (deviceDisconnected || reconnected)
 		{
 			hoveredEntry = std::nullopt;

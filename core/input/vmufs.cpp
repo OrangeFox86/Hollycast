@@ -224,7 +224,7 @@ namespace vmufs
     u8* FileSystem::GetBlock(u16 blockID)
     {
         // Do not read the block, if caller hasn't indicated they're ready to observe the new version.
-        if (reconnectVersion != vmuDevice->reconnect_version)
+        if (vmuDevice == nullptr || reconnectVersion != vmuDevice->reconnect_version)
             return nullptr;
 
         verify(blockID < vmufs::BlocksCount);
@@ -297,17 +297,28 @@ namespace vmufs
 
     // Note: we would normally prefer to RawDma() here. We don't because dma'ing to query attached devices,
     // will run thru logicalLinkStatus(), which would get stuck as disconnected if the sh4 is not running.
-    bool FileSystem::IsDeviceLinked() { return vmuDevice->physicalLinkStatus(); }
+    bool FileSystem::IsDeviceLinked() { return vmuDevice == nullptr || vmuDevice->physicalLinkStatus(); }
 
-    bool FileSystem::UpdateReconnectVersion()
+    bool FileSystem::CheckExternalChanges()
     {
-        if (reconnectVersion != vmuDevice->reconnect_version)
+        // The vmuDevice instance which we should use, can change from frame to frame.
+        // If this happens, we want to move to using whichever the "canonical" device is.
+        // TODO2: Some changes are only observed when 'config::ThreadedRendering == false'. This prevents us from e.g. noticing DPPs connected while in settings menu.
+        bool changed = false;
+        std::shared_ptr<maple_base> newDevice = GetVmuDevice(bus, port);
+        if (vmuDevice != newDevice)
         {
-            reconnectVersion = vmuDevice->reconnect_version;
-            return true;
+            vmuDevice = newDevice;
+            changed = true;
         }
 
-        return false;
+        if (vmuDevice != nullptr && reconnectVersion != vmuDevice->reconnect_version)
+        {
+            reconnectVersion = vmuDevice->reconnect_version;
+            changed = true;
+        }
+
+        return changed;
     }
 
     void FileSystem::ClearCachedBlocks()
@@ -317,7 +328,7 @@ namespace vmufs
 
     bool FileSystem::operator!=(FileSystem& other) { return vmuDevice != other.vmuDevice; }
 
-	std::string FileSystem::Description() { return vmuDevice->description(); }
+	std::string FileSystem::Description() { return vmuDevice == nullptr ? "No device" : vmuDevice->description(); }
     // end class FileSystem
 
     // begin class DirectoryTable::Iterator
