@@ -21,15 +21,20 @@
 #pragma once
 #include <array>
 #include <cstring>
+#include <map>
+#include <memory>
 #include <optional>
+#include <vector>
 #include "hw/maple/maple_devs.h"
+#include "hw/maple/maple_if.h"
 #include "types.h"
 
 namespace vmufs
 {
-    // General pattern in this file: classes are thin wrappers.
-    // They wrap either the maple device, or a pointer to a specific data structure.
-    // Methods on the class allow interpreting the data. Conversion is performed "on demand".
+    // General pattern in this file:
+    // - 'FileSystem' internally caches blocks from the underlying device. Its associated APIs can pass around pointers to those blocks.
+    // - Other classes are thin wrappers around the FileSystem or aforementioned pointers. They can be passed by value if desired.
+    // - Other class methods allow interpreting the data. Conversion is performed "on demand".
 
     class VMSHeader;
     class DirectoryEntry;
@@ -37,18 +42,57 @@ namespace vmufs
     class RootBlock;
     class DirectoryTable;
 
+    static constexpr int VolumeSizeBytes = 128 * 1024; // 128kb
+    static constexpr int BlockSize = 0x200; // 512b
+    static constexpr int BlocksCount = VolumeSizeBytes / BlockSize; // 256
+
     class FileSystem
     {
-        maple_sega_vmu* const vmuDevice;
+        //! Controller port between A=0 and D=3 of the associated maple device.
+        const int bus;
+
+        //! Port between 0 and 1 of the associated maple device.
+        const int port;
+
+        //! Underlying maple device. Can be null. We try to treat this as a black box which we talk to via 'RawDma()'.
+        // Note: the device can be null, and, can also change between frames.
+        std::shared_ptr<maple_base> vmuDevice;
+        //! Most recently seen content version of the 'vmuDevice'.
+        u32 reconnectVersion = 0;
+        //! Read blocks cached from the underlying device.
+        // Note: a map is used rather than an array because we anticipate most blocks will not be used most of the time.
+        std::map<u16, std::array<u8, vmufs::BlockSize>> flashBlocks;
+
+        static std::shared_ptr<maple_base> GetVmuDevice(int bus, int port)
+        {
+            return std::dynamic_pointer_cast<maple_base>(MapleDevices[bus][port]);
+        }
+
     public:
-        FileSystem(maple_sega_vmu* vmuDevice) : vmuDevice(vmuDevice) { }
+        explicit FileSystem(int bus, int port)
+            : bus(bus), port(port), vmuDevice(GetVmuDevice(bus, port)) { }
+
+        // Prevent copying/moving.
+        FileSystem(const FileSystem&) = delete;
+        FileSystem& operator=(const FileSystem&) = delete;
+        FileSystem(FileSystem&&) = delete;
+        FileSystem& operator=(FileSystem&&) = delete;
+
+        //! Returns nullptr on failure to get the block.
         u8* GetBlock(u16 blockID);
-        VMSHeader GetVMSHeader(DirectoryEntry entry);
+        std::optional<VMSHeader> GetVMSHeader(DirectoryEntry entry);
         DirectoryTable GetDirectoryTable();
-        FATBlock GetFATBlock();
-        RootBlock GetRootBlock();
+        std::optional<FATBlock> GetFATBlock();
+        std::optional<RootBlock> GetRootBlock();
+        //! Indicates the vmuDevice is physically present.
+        bool IsDeviceLinked();
+        //! Indicates this FileSystem is ready to observe new content changes.
+        // This step is required to prevent observing an inconsistent state when a remote VMU changes mid-frame
+        bool CheckExternalChanges();
+        //! Note: this invalidates all pointers received from associated APIs such as GetBlock.
+        void ClearCachedBlocks();
         bool operator!=(FileSystem& other);
-        std::string description();
+        std::string Description();
     };
 
     enum class FileCopyProtection : u8
@@ -64,15 +108,11 @@ namespace vmufs
         Game = 0xcc,
     };
 
-    static constexpr int VolumeSizeBytes = 128 * 1024; // 128kb
-
     // user region: where user visible files are stored.
     static constexpr int UserRegionSizeBlocks = 200;
     static constexpr int UserRegionLastBlockID = UserRegionSizeBlocks - 1;
 
-    static constexpr int BlockSize = 0x200; // 512b
     static constexpr int BlockIDSize = 2;
-    static constexpr int BlocksCount = VolumeSizeBytes / BlockSize; // 256
 
     static constexpr u8 DirectoryTableLastBlockID = BlocksCount - 3;
     static constexpr int DirectoryTableSizeBlocks = 13;
@@ -92,11 +132,15 @@ namespace vmufs
     // https://vmudev.net/formats.html#formats_vms_header
     class VMSHeader
     {
-        FileSystem fileSystem;
+        FileSystem* fileSystem;
         const u16 blockID;
+        u8* const firstBlock;
 public:
         // Create from a pointer to start of the VMS header.
-        VMSHeader(FileSystem fileSystem, u16 blockID) : fileSystem(fileSystem), blockID(blockID) { }
+        VMSHeader(FileSystem* fileSystem, u16 blockID, u8* firstBlock) : fileSystem(fileSystem), blockID(blockID), firstBlock(firstBlock)
+        {
+            verify(firstBlock != nullptr);
+        }
 
         static constexpr int HeaderSize = 0x80;
         static constexpr int IconSizeBytes = 0x200; // Size of a single icon bitmap. (4 bits per pixel)
@@ -109,7 +153,7 @@ public:
         u16 GetIconCount();
         u16 GetAnimationSpeed();
         // Write 32x32 icon to 32-bit RGBA buffer
-        std::array<u32, IconSizePixels> ReadIconData();
+        std::optional<std::array<u32, IconSizePixels>> ReadIconData();
 private:
         static constexpr int Offset_VMUDescription = 0;
         static constexpr int VMUDescriptionLength = 0x10;
@@ -142,7 +186,7 @@ private:
         u8* data;
 public:
         // Create with a pointer to the raw directory entry data.
-        DirectoryEntry(u8* data) : data(data) { }
+        explicit DirectoryEntry(u8* data) : data(data) { verify(data != nullptr); }
 
         static constexpr int Size = 0x20; // 32
 
@@ -191,7 +235,7 @@ private:
     {
         u8* data;
 public:
-        FATBlock(u8* data) : data(data) { }
+        explicit FATBlock(u8* data) : data(data) { verify(data != nullptr); }
         u16 GetSuccessorBlockID(u16 blockID);
         void SetSuccessorBlockID(u16 blockID, u16 successorID);
         int CountUserFreeBlocks();
@@ -203,7 +247,7 @@ public:
     {
         u8* data;
     public:
-        RootBlock(u8* data) : data(data) { }
+        explicit RootBlock(u8* data) : data(data) { verify(data != nullptr); }
 
         // Gets the custom color if this VMU is using one.
         // Note: this is meant to interop well with ImU32 from ImGui
@@ -244,9 +288,9 @@ public:
     // Note: when iterating, caller must manually filter out entries with 'Kind == None'.
     class DirectoryTable
     {
-        const FileSystem fileSystem;
+        FileSystem* const fileSystem;
     public:
-        DirectoryTable(FileSystem fileSystem) : fileSystem(fileSystem) { }
+        DirectoryTable(FileSystem* fileSystem) : fileSystem(fileSystem) { }
 
     private:
         static constexpr int EntriesPerBlock = BlockSize / DirectoryEntry::Size;
@@ -255,17 +299,19 @@ public:
     public:
         class Iterator
         {
-            FileSystem fileSystem;
+            FileSystem* const fileSystem;
             int index;
         public:
-            Iterator(FileSystem fileSystem, int index) : fileSystem(fileSystem), index(index) { }
+            Iterator(FileSystem* fileSystem, int index) : fileSystem(fileSystem), index(index) { }
 
-            DirectoryEntry operator*();
+            std::optional<DirectoryEntry> operator*();
             Iterator& operator++();
             bool operator!=(Iterator& other);
         };
 
         Iterator begin();
         Iterator end();
+
+        std::vector<DirectoryEntry> GetFiles();
     };
 }
