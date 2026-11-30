@@ -1372,13 +1372,12 @@ void gui_display_ui()
 	ImGui::NewFrame();
 	error_msg_shown = false;
 	bool gui_open = gui_is_open();
-	if (gui_state != GuiState::Settings)
-		gui_close_settings_popup();
 
 	switch (gui_state)
 	{
 	case GuiState::Settings:
 		// Floating settings window is shown over the previous pane
+		// This correlates with what's shown when Done button is pressed in settings.cpp
 		if (game_started)
 			gui_display_commands();
 		else

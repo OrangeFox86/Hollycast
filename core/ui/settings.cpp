@@ -205,7 +205,11 @@ private:
 	const char* activeLabel = nullptr;
 	const char* nextFrameActiveLabel = nullptr;
 	float maxTabWidth;
+	float maxContentWidth;
 	float contentMargin = 0.f;
+	// Rows are limited to maxContentWidth; any extra width becomes margins on the left and right,
+	// up to maxMargin each. These are unscaled values.
+	static constexpr float maxMargin = 300.f;
 
 	void EndHelper()
 	{
@@ -216,13 +220,8 @@ private:
 public:
 	VerticalTabBar() = delete;
 
-	VerticalTabBar(float maxTabWidth): maxTabWidth(maxTabWidth)
+	VerticalTabBar(float maxTabWidth, float maxContentWidth): maxTabWidth(maxTabWidth), maxContentWidth(maxContentWidth)
 	{}
-
-	// Rows are limited to maxContentWidth; any extra width becomes margins on the left and right,
-	// up to maxMargin each. These are unscaled values.
-	float maxContentWidth = 600.f;
-	float maxMargin = 300.f;
 
 	float TabBarWidth()
 	{
@@ -274,8 +273,7 @@ public:
 			ImGui::SameLine();
 			ImGui::BeginChild(label, ImVec2(0, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling);
 
-			contentMargin = ImClamp((ImGui::GetContentRegionAvail().x - uiScaled(maxContentWidth)) / 2,
-					0.f, uiScaled(maxMargin));
+			contentMargin = ImClamp((ImGui::GetContentRegionAvail().x - uiScaled(maxContentWidth)) / 2, 0.f, uiScaled(maxMargin));
 			if (contentMargin > 0.f)
 			{
 				ImGui::Indent(contentMargin);
@@ -321,6 +319,10 @@ void gui_display_settings_header(ImVec2 normal_padding, std::array<bool, 4>& map
     		uiUserScaleUpdated = false;
     		mainui_reinit();
     	}
+
+        // Close the settings popup
+        ImGui::CloseCurrentPopup();
+
     	if (game_started)
     		gui_setState(GuiState::Commands);
     	else
@@ -381,19 +383,14 @@ static ImGuiID settingsPopupId()
 	return ImGui::GetID((std::string("###") + settingsPopupName).c_str());
 }
 
-void gui_close_settings_popup()
-{
-	if (ImGui::IsPopupOpen(settingsPopupId(), ImGuiPopupFlags_None))
-		ImGui::ClosePopupToLevel(0, true);
-}
-
 void gui_display_settings()
 {
 	static std::array<bool, 4> mapleDevicesChanges;
 	static std::array<std::array<bool, 2>, 4> expDevicesChanges;
-	static VerticalTabBar settingsTabBar(155.0f); // Set width of the tab bar here
+	static constexpr float tabBarWidth = 155.0f;
 	static constexpr float minContentWidth = 600.f;  // Min width of the content pane
 	static constexpr float maxContentWidth = 1200.f; // Max width of the content pane
+	static VerticalTabBar settingsTabBar(tabBarWidth, minContentWidth); // Set width of the tab bar here
 	static const float minSettingsWidth =
 		settingsTabBar.TabBarWidth() + ImGui::GetStyle().ItemSpacing.x + uiScaled(minContentWidth);
 	static const float maxSettingsWidth =

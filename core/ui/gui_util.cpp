@@ -308,22 +308,19 @@ float gui_SelectableWidth()
 	verify((ImGui::GetCurrentWindowRead()->Flags & ImGuiWindowFlags_AlwaysAutoResize) == 0);
 
 	// Calculate a width such that values and tooltips are aligned even for indented rows.
-	//    ┌─────────────────────────────────────────────────┐
-	//    │ ┌────────────────────────┐ ┌───┐                │
-	//    │ │ name             value │ │ i │                │
-	//    │ └────────────────────────┘ └───┘                │
-	//    │    ┌─────────────────────┐ ┌───┐                │
-	//    │    │ name          value │ │ i │                │
-	//    │    └─────────────────────┘ └───┘                │
-	//    └─────────────────────────────────────────────────┘
-	//    ▲                          ▲     ▲                ▲
-	//    │                          │     │                │
-	// startX            selectableEndX   rowEndX         endX
+	//    ┌──────────────────────────────────┐
+	//    │ ┌────────────────────────┐ ┌───┐ │
+	//    │ │ name             value │ │ i │ │
+	//    │ └────────────────────────┘ └───┘ │
+	//    │    ┌─────────────────────┐ ┌───┐ │
+	//    │    │ name          value │ │ i │ │
+	//    │    └─────────────────────┘ └───┘ │
+	//    └──────────────────────────────────┘
+	//                               ▲       ▲
+	//                               │       │
+	//                   selectableEndX     endX
 	float endX = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-
-	// Rows fill the available width so values line up with the right side of the pane
-	float rowEndX = endX;
-	float selectableEndX = rowEndX - gui_RowHeight() - ImGui::GetStyle().ItemSpacing.x;
+	float selectableEndX = endX - gui_RowHeight() - ImGui::GetStyle().ItemSpacing.x;
 	float selectableWidth = selectableEndX - ImGui::GetCursorScreenPos().x;
 	return selectableWidth;
 }
