@@ -1191,8 +1191,6 @@ void ImguiVmuTexture::displayVmus(const ImVec2& pos)
 {
 	const ScaledVec2 size(VMU_WIDTH, VMU_HEIGHT);
 	const float padding = uiScaled(VMU_PADDING);
-	// Draw in the current window rather than the foreground list so windows opened later (e.g. the
-	// settings popup) are rendered on top
 	ImDrawList *dl = ImGui::GetWindowDrawList();
 	dl->PushClipRect(ImVec2(0, 0), ImGui::GetIO().DisplaySize, false);
 	ImVec2 cpos(pos + ScaledVec2(2.f, 0));	// 96 pixels wide + 2 * 2 -> 100
