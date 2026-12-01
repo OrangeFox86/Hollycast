@@ -725,7 +725,7 @@ static void renderHeaderAddRefresh(const char* name, const char* help, bool enab
 
 	if (help != nullptr)
 	{
-		ImGui::SameLine(selectableWidth + ImGui::GetStyle().ItemSpacing.x * 2);
+		ImGui::SameLine(selectableWidth + ImGui::GetStyle().ItemSpacing.x);
 		renderRowTooltip(help, ImGui::GetFrameHeight());
 	}
 }
@@ -770,7 +770,7 @@ void FolderList::HeaderImportExport(const char* name, const char* help, bool use
 
 	if (help != nullptr)
 	{
-		ImGui::SameLine(selectableWidth + ImGui::GetStyle().ItemSpacing.x * 2);
+		ImGui::SameLine(selectableWidth + ImGui::GetStyle().ItemSpacing.x);
 		renderRowTooltip(help, ImGui::GetFrameHeight());
 	}
 }
@@ -788,7 +788,7 @@ void FolderList::Header(const char* name, const char* help)
 
 	if (help != nullptr)
 	{
-		ImGui::SameLine(selectableWidth + ImGui::GetStyle().ItemSpacing.x * 2);
+		ImGui::SameLine(selectableWidth + ImGui::GetStyle().ItemSpacing.x);
 		renderRowTooltip(help, ImGui::GetFrameHeight());
 	}
 }
