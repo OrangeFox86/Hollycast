@@ -254,14 +254,14 @@ public:
 		if (isActiveTab) {
 			ImGui::EndChild(); // ##verticalTabBar
 			ImGui::SameLine();
-			ImGui::BeginChild("##contentContainer", ImVec2(0, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling);
+			ImGui::BeginChild(label, ImVec2(0, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling);
 
 			float maxContentWidth = uiScaled(700.0f);
-			float contentWidth = ImMin(ImGui::GetContentRegionAvail().x, maxContentWidth);
+			float contentWidth = ImMin(ImGui::GetWindowSize().x, maxContentWidth);
 
-			float margin = (ImGui::GetContentRegionAvail().x - contentWidth) / 2;
+			float margin = (ImGui::GetWindowSize().x - contentWidth) / 2;
 			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + margin);
-			ImGui::BeginChild(label, ImVec2(contentWidth, 0), ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_DragScrolling);
+			ImGui::BeginChild("##contentContainer", ImVec2(contentWidth, 0), ImGuiChildFlags_AutoResizeY);
 		}
 
 		return isActiveTab;
@@ -269,12 +269,13 @@ public:
 
 	void EndTab()
 	{
-		scrollWhenDraggingOnVoid();
-		windowDragScroll();
-		ImGui::EndChild(); // 'label' (active tab)
+		// Calling the scroll funcs for each child allows drag scrolling to work in both the '##contentContainer' area and in the 'label' margins.
 		scrollWhenDraggingOnVoid();
 		windowDragScroll();
 		ImGui::EndChild(); // ##contentContainer
+		scrollWhenDraggingOnVoid();
+		windowDragScroll();
+		ImGui::EndChild(); // 'label' (active tab including margins)
 		ImGui::BeginChild("##verticalTabBar");
 	}
 };
