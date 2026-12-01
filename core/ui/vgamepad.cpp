@@ -73,21 +73,21 @@ void displayCommands()
 	if (ImGui::Button(i18n::T("Save"), ScaledVec2(150, 50)))
 	{
 		stopEditing(false);
-		gui_setState(GuiState::Settings);
+		is_settings_open = true;
 	}
 	ImGui::SameLine();
 	if (ImGui::Button(i18n::T("Reset"), ScaledVec2(150, 50)))
 	{
 		resetEditing();
 		startEditing();
-		gui_setState(GuiState::VJoyEdit);
+		is_settings_open = false;
 	}
 
 	ImGui::SameLine();
 	if (ImGui::Button(i18n::T("Cancel"), ScaledVec2(150, 50)))
 	{
 		stopEditing(true);
-		gui_setState(GuiState::Settings);
+		is_settings_open = true;
 	}
     ImGui::End();
 }

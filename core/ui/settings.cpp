@@ -254,7 +254,14 @@ public:
 		if (isActiveTab) {
 			ImGui::EndChild(); // ##verticalTabBar
 			ImGui::SameLine();
-			ImGui::BeginChild(label, ImVec2(0, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling);
+			ImGui::BeginChild("##contentContainer", ImVec2(0, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling);
+
+			float maxContentWidth = uiScaled(700.0f);
+			float contentWidth = ImMin(ImGui::GetContentRegionAvail().x, maxContentWidth);
+
+			float margin = (ImGui::GetContentRegionAvail().x - contentWidth) / 2;
+			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + margin);
+			ImGui::BeginChild(label, ImVec2(contentWidth, 0), ImGuiChildFlags_AutoResizeY, ImGuiWindowFlags_DragScrolling);
 		}
 
 		return isActiveTab;
@@ -265,6 +272,9 @@ public:
 		scrollWhenDraggingOnVoid();
 		windowDragScroll();
 		ImGui::EndChild(); // 'label' (active tab)
+		scrollWhenDraggingOnVoid();
+		windowDragScroll();
+		ImGui::EndChild(); // ##contentContainer
 		ImGui::BeginChild("##verticalTabBar");
 	}
 };
@@ -282,10 +292,7 @@ void gui_display_settings_header(ImVec2 normal_padding, std::array<bool, 4>& map
     		uiUserScaleUpdated = false;
     		mainui_reinit();
     	}
-    	if (game_started)
-    		gui_setState(GuiState::Commands);
-    	else
-    		gui_setState(GuiState::Main);
+		is_settings_open = false;
     	dreampotato::update();
  		if (game_started && settings.platform.isConsole())
 		{
@@ -337,14 +344,33 @@ void gui_display_settings_header(ImVec2 normal_padding, std::array<bool, 4>& map
 
 void gui_display_settings()
 {
+	if (!is_settings_open)
+		return;
+
 	static std::array<bool, 4> mapleDevicesChanges;
 	static std::array<std::array<bool, 2>, 4> expDevicesChanges;
 	static VerticalTabBar settingsTabBar;
 
-	fullScreenWindow(false);
+	float maxFloatingWidth = uiScaled(1200.0f);
+	float minFloatingWidth = uiScaled(800.0f);
+	float minFloatingHeight = uiScaled(600.0f);
+
+	if (ImGui::GetMainViewport()->Size.x < minFloatingWidth || ImGui::GetMainViewport()->Size.y < minFloatingHeight)
+	{
+		fullScreenWindow(false);
+	}
+	else
+	{
+		float floatingMargin = uiScaled(24.0f);
+		float windowWidth = ImMin(ImGui::GetMainViewport()->Size.x, maxFloatingWidth) - floatingMargin * 2;
+		float windowHeight = ImGui::GetMainViewport()->Size.y - floatingMargin * 2;
+		ImGui::SetNextWindowSize(ImVec2(windowWidth, windowHeight));
+		centerNextWindow();
+	}
+
 	ImguiStyleVar _(ImGuiStyleVar_WindowRounding, 0);
 
-    ImGui::Begin(T("Settings"), nullptr, ImGuiWindowFlags_DragScrolling | ImGuiWindowFlags_NoResize
+	ImGui::Begin(T("Settings"), nullptr, ImGuiWindowFlags_DragScrolling | ImGuiWindowFlags_NoResize
 			| ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse);
 	ImVec2 normal_padding = ImGui::GetStyle().FramePadding;
 

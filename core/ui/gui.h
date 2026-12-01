@@ -67,7 +67,6 @@ enum class GuiState {
 	Closed,
 	Commands,
 	Pause,
-	Settings,
 	Main,
 	Onboarding,
 	VJoyEdit,
@@ -79,6 +78,7 @@ enum class GuiState {
 	Achievements,
 };
 extern GuiState gui_state;
+extern bool is_settings_open; // TODO2: instead use OpenPopup, IsPopupOpen.
 
 void gui_setState(GuiState newState);
 
