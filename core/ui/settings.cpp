@@ -320,13 +320,8 @@ void gui_display_settings_header(ImVec2 normal_padding, std::array<bool, 4>& map
     		mainui_reinit();
     	}
 
-        // Close the settings popup
-        ImGui::CloseCurrentPopup();
+        gui_hide_settings();
 
-    	if (game_started)
-    		gui_setState(GuiState::Commands);
-    	else
-    		gui_setState(GuiState::Main);
     	dreampotato::update();
  		if (game_started && settings.platform.isConsole())
 		{
@@ -376,11 +371,32 @@ void gui_display_settings_header(ImVec2 normal_padding, std::array<bool, 4>& map
 	ImGui::PopFont();
 }
 
-static constexpr const char *settingsPopupName = "SettingsPopup";
+static bool settingsVisible = false;
+static constexpr const char *settingsPopupName = "###SettingsPopup";
 
 static ImGuiID settingsPopupId()
 {
-	return ImGui::GetID((std::string("###") + settingsPopupName).c_str());
+	return ImGui::GetID(settingsPopupName);
+}
+
+void gui_show_settings()
+{
+	settingsVisible = true;
+}
+
+void gui_hide_settings()
+{
+	if (settingsVisible) {
+		settingsVisible = false;
+		if (ImGui::IsPopupOpen(settingsPopupName)) {
+			ImGui::CloseCurrentPopup();
+		}
+	}
+}
+
+bool gui_is_settings_visible()
+{
+	return settingsVisible;
 }
 
 void gui_display_settings()
@@ -421,7 +437,7 @@ void gui_display_settings()
 		ImGui::OpenPopup(settingsPopupId());
 	ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ImVec4(0.f, 0.f, 0.f, 0.5f));
 	ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
-	const std::string popupName = std::string(T("Settings")) + "###" + settingsPopupName;
+	const std::string popupName = std::string(T("Settings")) + settingsPopupName;
 	bool popupVisible = ImGui::BeginPopupModal(popupName.c_str(), nullptr,
 			ImGuiWindowFlags_DragScrolling | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove
 			| ImGuiWindowFlags_NoCollapse);
