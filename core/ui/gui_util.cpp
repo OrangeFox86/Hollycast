@@ -330,6 +330,12 @@ float uiSettingTitleFontSize()
 	return uiScaled(20.0f);
 }
 
+static void sameLineAt(float screenX)
+{
+	ImGui::SameLine();
+	ImGui::SetCursorScreenPos(ImVec2(screenX, ImGui::GetCursorScreenPos().y));
+}
+
 void renderRowSeparator()
 {
 	float thickness = 1.0f;
@@ -430,6 +436,8 @@ template bool OptionSlider(const char *name, config::Option<int, false>& option,
 bool OptionArrowButtons(const char *name, config::Option<int>& option, int min, int max, const char *help, const char *format)
 {
 	ImguiID id(name);
+	const float rowStartX = ImGui::GetCursorScreenPos().x;
+	const float selectableWidth = gui_SelectableWidth();
 
 	// |----row---------------------|
 	// |----selectable-------|
@@ -443,15 +451,15 @@ bool OptionArrowButtons(const char *name, config::Option<int>& option, int min, 
 	ImGui::TextUnformatted(name); // Render 'name'
 
 	float buttonsAndSpacingWidth =
-		ImGui::GetStyle().ItemSpacing.x * 4 // 4 spacings: _value_[<]_[>]_
+		ImGui::GetStyle().ItemSpacing.x * 3 // 3 spacings: value_[<]_[>]_
 		+ ImGui::GetFrameHeight() * 2; // 2 frames: [<] [>]
 
 	// 'value' uses slightly larger font size than other items in 'selectable'
 	ImGui::PushFont(settingsValueFont, uiLargeFontSize());
 	std::string valueText = strprintf(format, option.get());
-	float helpOffset = gui_SelectableWidth() + ImGui::GetStyle().ItemSpacing.x * 2; // 2 spacings: _|_tooltip
-	float valueOffset = helpOffset - ImGui::CalcTextSize(valueText.c_str()).x - buttonsAndSpacingWidth;
-	ImGui::SameLine(valueOffset);
+	float helpX = rowStartX + selectableWidth + ImGui::GetStyle().ItemSpacing.x;
+	float valueX = helpX - ImGui::CalcTextSize(valueText.c_str()).x - buttonsAndSpacingWidth;
+	sameLineAt(valueX);
 	ImGui::AlignTextToFramePadding();
 	ImGui::TextUnformatted(valueText.c_str()); // Render 'value'
 	ImGui::PopFont();
@@ -477,7 +485,7 @@ bool OptionArrowButtons(const char *name, config::Option<int>& option, int min, 
 
 	if (help != nullptr)
 	{
-		ImGui::SameLine(helpOffset);
+		sameLineAt(helpX);
 		renderRowTooltip(help, ImGui::GetFrameHeight());
 	}
 
@@ -683,6 +691,7 @@ template void OptionComboBox<false>(const char *name, config::Option<int, false>
 static void renderHeaderAddRefresh(const char* name, const char* help, bool enableButtons, bool* outAdd, bool* outRefresh)
 {
 	ImGui::PushID(name);
+	float rowStartX = ImGui::GetCursorScreenPos().x;
 	float selectableWidth = gui_SelectableWidth();
 
 	ImGui::PushFont(regularFont, uiSettingTitleFontSize());
@@ -702,7 +711,7 @@ static void renderHeaderAddRefresh(const char* name, const char* help, bool enab
 	}
 
 	ImGui::BeginDisabled(!enableButtons);
-	ImGui::SameLine(selectableWidth - buttonsWidth);
+	sameLineAt(rowStartX + selectableWidth - buttonsWidth);
 	*outAdd = ImGui::Button(ICON_FA_FOLDER_PLUS);
 	ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
 	ImGui::SetItemTooltip("%s", T("Add"));
@@ -721,7 +730,7 @@ static void renderHeaderAddRefresh(const char* name, const char* help, bool enab
 
 	if (help != nullptr)
 	{
-		ImGui::SameLine(selectableWidth + ImGui::GetStyle().ItemSpacing.x * 2);
+		sameLineAt(rowStartX + selectableWidth + ImGui::GetStyle().ItemSpacing.x);
 		renderRowTooltip(help, ImGui::GetFrameHeight());
 	}
 }
@@ -739,6 +748,7 @@ void FolderList::HeaderAddRefresh(const char* name, const char* help, bool& outA
 void FolderList::HeaderImportExport(const char* name, const char* help, bool useSafFilePicker, bool& outImport, bool& outExport)
 {
 	ImGui::PushID(name);
+	float rowStartX = ImGui::GetCursorScreenPos().x;
 	float selectableWidth = gui_SelectableWidth();
 
 	ImGui::PushFont(regularFont, uiSettingTitleFontSize());
@@ -754,9 +764,10 @@ void FolderList::HeaderImportExport(const char* name, const char* help, bool use
 		const char* labelExport = i18n::translateCtx("action", "Export");
 		float buttonsWidth = ImGui::CalcTextSize(labelImport).x
 			+ ImGui::CalcTextSize(labelExport).x
-			+ ImGui::GetStyle().FramePadding.x * 4;
+			+ ImGui::GetStyle().FramePadding.x * 4
+			+ ImGui::GetStyle().ItemSpacing.x;
 
-		ImGui::SameLine(selectableWidth - buttonsWidth);
+		sameLineAt(rowStartX + selectableWidth - buttonsWidth);
 		outImport = ImGui::Button(labelImport);
 
 		ImGui::SameLine();
@@ -766,7 +777,7 @@ void FolderList::HeaderImportExport(const char* name, const char* help, bool use
 
 	if (help != nullptr)
 	{
-		ImGui::SameLine(selectableWidth + ImGui::GetStyle().ItemSpacing.x * 2);
+		sameLineAt(rowStartX + selectableWidth + ImGui::GetStyle().ItemSpacing.x);
 		renderRowTooltip(help, ImGui::GetFrameHeight());
 	}
 }
@@ -774,6 +785,7 @@ void FolderList::HeaderImportExport(const char* name, const char* help, bool use
 void FolderList::Header(const char* name, const char* help)
 {
 	ImGui::PushID(name);
+	float rowStartX = ImGui::GetCursorScreenPos().x;
 	float selectableWidth = gui_SelectableWidth();
 
 	ImGui::PushFont(regularFont, uiSettingTitleFontSize());
@@ -784,7 +796,7 @@ void FolderList::Header(const char* name, const char* help)
 
 	if (help != nullptr)
 	{
-		ImGui::SameLine(selectableWidth + ImGui::GetStyle().ItemSpacing.x * 2);
+		sameLineAt(rowStartX + selectableWidth + ImGui::GetStyle().ItemSpacing.x);
 		renderRowTooltip(help, ImGui::GetFrameHeight());
 	}
 }
