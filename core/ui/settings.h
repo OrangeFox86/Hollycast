@@ -24,6 +24,9 @@
 #include <array>
 using namespace i18n;
 
+void gui_show_settings();
+void gui_hide_settings();
+bool gui_is_settings_visible();
 void gui_display_settings();
 void gui_settings_general();
 void applyCurrentTheme();

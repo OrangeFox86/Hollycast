@@ -239,9 +239,9 @@ void gui_updateStyle()
 #endif
 	if (settings.display.uiScale != 1.f)
 		ImGui::GetStyle().ScaleAllSizes(settings.display.uiScale);
-	
+
 	gui_loadFonts();
-	
+
     NOTICE_LOG(RENDERER, "Screen DPI is %.0f, size %d x %d. Scaling by %.2f", settings.display.dpi, settings.display.width, settings.display.height, settings.display.uiScale);
 	vgamepad::applyUiScale();
 }
@@ -643,7 +643,7 @@ static void gui_display_commands()
 		}
 		// Settings
 		if (IconButton(ICON_FA_GEAR, T("Settings"), ScaledVec2(buttonWidth, 50)).realize())
-			gui_setState(GuiState::Settings);
+			gui_show_settings();
 
 		// Exit
 		if (IconButton(ICON_FA_POWER_OFF, commandLineStart ?  T("Exit") : T("Close Game"), ScaledVec2(buttonWidth, 50)).realize())
@@ -928,7 +928,7 @@ static void gui_display_content()
 		ImGui::SameLine(ImGui::GetContentRegionMax().x - settingsBtn.width());
 #endif
 		if (settingsBtn.realize())
-			gui_setState(GuiState::Settings);
+			gui_show_settings();
     }
     else
     {
@@ -1279,7 +1279,7 @@ static void gui_display_loadscreen()
 				else
 					label = T("Loading...");
 			}
-			
+
 			const bool customTexPreloading = custom_texture.isPreloading();
 			if (gameReady && !customTexPreloading)
 			{
@@ -1300,11 +1300,11 @@ static void gui_display_loadscreen()
 				int texTotal = 0;
 				size_t loaded_size_b = 0;
 				custom_texture.getPreloadProgress(texLoaded, texTotal, loaded_size_b);
-				
+
 				ImGui::Text("%s", label);
 				float progress = 0;
 				char overlay[64] = "";
-				
+
 				if (!gameReady)
 				{
 					progress = gameLoader.getProgress().progress;
@@ -1322,7 +1322,7 @@ static void gui_display_loadscreen()
 						snprintf(overlay, sizeof(overlay), "%d / %d (%.1f MB)", texLoaded, texTotal, loaded_size_mb);
 					}
 				}
-				
+
 				ImguiStyleColor _(ImGuiCol_PlotHistogram, ImVec4(0.557f, 0.268f, 0.965f, 1.f));
 				ImGui::ProgressBar(progress, ImVec2(-1, uiScaled(20.f)), overlay);
 
@@ -1375,9 +1375,6 @@ void gui_display_ui()
 
 	switch (gui_state)
 	{
-	case GuiState::Settings:
-		gui_display_settings();
-		break;
 	case GuiState::Commands:
 		gui_display_commands();
 		break;
@@ -1422,6 +1419,12 @@ void gui_display_ui()
 		die("Unknown UI state");
 		break;
 	}
+
+	if (gui_is_settings_visible()) {
+		// Show settings on top of current UI when visible
+		gui_display_settings();
+	}
+
 	error_popup();
     ImGui::Render();
 	gui_endFrame(gui_open);
@@ -1619,7 +1622,7 @@ void gui_saveState(bool stopRestart, bool inRam)
 		try {
 			if (stopRestart)
 				emu.stop();
-			
+
 			if (inRam)
 				dc_savestate(-2);
 			else
