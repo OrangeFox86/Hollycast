@@ -191,6 +191,17 @@ public:
 	Sh4Executor *getSh4Executor();
 
 	void run(std::function<void()> func) {
+		if (!running())
+		{
+			// Emulator is not running. Caller can invoke a non-scheduled func themselves.
+			if (threadResult.valid())
+				threadResult.wait();
+
+			func();
+			return;
+		}
+
+		// TODO2: maybe the runner should simply be in the term state instead?
 		runner.runOnThread(func);
 	}
 
