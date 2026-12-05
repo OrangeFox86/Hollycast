@@ -272,33 +272,46 @@ public:
 static std::array<bool, 4> mapleDevicesChanges;
 static std::array<std::array<bool, 2>, 4> expDevicesChanges;
 
-static void FinalizeOneMapleDevice(int port, int slot)
-{
-	// Note: many 'maple_' functions are not safe to use if a game is not running.
-	// Also, the device should not be destroyed, if an arcade game is running.
-	if (!game_started)
-		mcfg_DestroyDevice(port, slot);
-	else if (settings.platform.isConsole())
-		maple_ReconnectDevice(port, slot);
-}
-
 void FinalizeMapleChanges()
 {
 	dreampotato::update();
-	for (unsigned bus = 0; bus < mapleDevicesChanges.size(); bus++)
+	// Don't change device configuration if an arcade game is running
+	if (!game_started || settings.platform.isConsole())
 	{
-		if (mapleDevicesChanges[bus]) {
-			FinalizeOneMapleDevice(bus, 5);
-		}
-		else
+		// Destroy changed devices, then create all devices, then reconnect changed devices
+		for (unsigned bus = 0; bus < mapleDevicesChanges.size(); bus++)
 		{
+			if (mapleDevicesChanges[bus]) {
+				mcfg_DestroyDevice(bus, 5); // also destroys expansion devices
+			}
+			else
+			{
+				if (expDevicesChanges[bus][0]) {
+					mcfg_DestroyDevice(bus, 0);
+					reset_vmus();
+				}
+				if (expDevicesChanges[bus][1]) {
+					mcfg_DestroyDevice(bus, 1);
+					reset_vmus();
+				}
+			}
+		}
+
+		mcfg_CreateDevices();
+		for (unsigned bus = 0; bus < mapleDevicesChanges.size(); bus++)
+		{
+			if (mapleDevicesChanges[bus]) {
+				if (auto& device = MapleDevices[bus][5]; device != nullptr)
+					device->requestReconnect();
+			}
+
 			if (expDevicesChanges[bus][0]) {
-				FinalizeOneMapleDevice(bus, 0);
-				reset_vmus();
+				if (auto& device = MapleDevices[bus][0]; device != nullptr)
+					device->requestReconnect();
 			}
 			if (expDevicesChanges[bus][1]) {
-				FinalizeOneMapleDevice(bus, 1);
-				reset_vmus();
+				if (auto& device = MapleDevices[bus][1]; device != nullptr)
+					device->requestReconnect();
 			}
 		}
 	}

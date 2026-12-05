@@ -588,6 +588,28 @@ Sh4Executor *Emulator::getSh4Executor()
 		return interpreter;
 }
 
+void Emulator::run(std::function<void()> func)
+{
+	if (!running())
+	{
+		// If emulator is not running, then run a non-scheduled task on the current thread, once emulator thread finishes.
+		if (config::ThreadedRendering)
+		{
+			try {
+				checkStatus(true);
+			} catch (const FlycastException& e) {
+				WARN_LOG(COMMON, "%s", e.what());
+				throw e;
+			}
+		}
+
+		func();
+		return;
+	}
+
+	runner.runOnThread(func);
+}
+
 void Emulator::runIn(u64 sh4Duration, const std::function<void()>& func)
 {
 	runner.runOnThread(sh4_sched_now64() + sh4Duration, func);

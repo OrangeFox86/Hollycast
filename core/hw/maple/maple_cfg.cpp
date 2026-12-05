@@ -692,6 +692,7 @@ void mcfg_DeserializeDevices(Deserializer& deser)
 		deser.deserialize(mapleDmaOut.back().second.data(), dataSize);
 	}
 
+	bool hasPreExistingDevice[MAPLE_PORTS][MAPLE_DEVS_PER_PORT];
 	for (int i = 0; i < MAPLE_PORTS; i++)
 		for (int j = 0; j < MAPLE_DEVS_PER_PORT; j++)
 		{
@@ -716,7 +717,7 @@ void mcfg_DeserializeDevices(Deserializer& deser)
 					{
 						// Flush the data and require reconnect
 						mcfg_DeserializeDiscardDevice(deser, typeEnum, i, j, dev->player_num);
-						maple_ReconnectDevice(i, j);
+						mcfg_DestroyDevice(i, j);
 					}
 				}
 				else
@@ -724,6 +725,19 @@ void mcfg_DeserializeDevices(Deserializer& deser)
 					dev->deserialize(deser);
 				}
 			}
+
+			hasPreExistingDevice[i][j] = MapleDevices[i][j] != nullptr;
+		}
+
+	mcfg_CreateDevices();
+	for (int i = 0; i < MAPLE_PORTS; i++)
+		for (int j = 0; j < MAPLE_DEVS_PER_PORT; j++)
+		{
+			if (hasPreExistingDevice[i][j])
+				continue;
+
+			if (auto& device = MapleDevices[i][j]; device != nullptr)
+				device->requestReconnect();
 		}
 }
 
