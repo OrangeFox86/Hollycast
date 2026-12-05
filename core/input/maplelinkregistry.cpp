@@ -111,24 +111,27 @@ std::size_t MapleLinkRegistry::unregisterLinks(const DreamLink* dreamlink)
 
 void MapleLinkRegistry::commitChanges()
 {
-    std::lock_guard<std::mutex> lock(mutex);
-
-    bool changeDetected = false;
-
-    for (const u32& portsMask : portReconnectMasks)
+    std::array<u32, MAPLE_PORTS> changes;
     {
-        if (portsMask != 0)
+        std::lock_guard<std::mutex> lock(mutex);
+
+        bool changeDetected = false;
+
+        for (const u32& portsMask : portReconnectMasks)
         {
-            changeDetected = true;
-            break;
+            if (portsMask != 0)
+            {
+                changeDetected = true;
+                break;
+            }
         }
+
+        if (!changeDetected)
+            return;
+
+        changes = portReconnectMasks;
+        portReconnectMasks.fill(0);
     }
-
-    if (!changeDetected)
-        return;
-
-    std::array<u32, MAPLE_PORTS> changes = portReconnectMasks;
-    portReconnectMasks.fill(0);
 
     emu.run([changes]() {
         for (int bus = 0; bus < changes.size(); ++bus)
