@@ -303,7 +303,6 @@ namespace vmufs
     {
         // The vmuDevice instance which we should use, can change from frame to frame.
         // If this happens, we want to move to using whichever the "canonical" device is.
-        // TODO2: Some changes are only observed when 'config::ThreadedRendering == false'. This prevents us from e.g. noticing DPPs connected while in settings menu.
         bool changed = false;
         std::shared_ptr<maple_base> newDevice = GetVmuDevice(bus, port);
         if (vmuDevice != newDevice)

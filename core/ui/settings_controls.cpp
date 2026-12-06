@@ -1010,20 +1010,15 @@ private:
 	std::vector<std::string> allFileNames;
 	// Currently hovered VMS file. Note: must be reset to nullopt if the associated FileSystem block is freed.
 	std::optional<vmufs::DirectoryEntry> hoveredEntry;
-
-	// List of VMU files currently available in the popup.
-	// Use vector of unique_ptrs, rather than just vector of `FileSystem`s, to reduce guesswork around how long `FileSystem*`s remain valid.
-	//
-	// TODO2: perhaps either make more VMUs available here, or, revert to single instance for now.
-	// It's unclear what the story for selecting alternate VMU file looks like (do we put new/delete/... funcs? Can you stick vmu_save_B2.bin into slot A1? Do we need a "simple file backed" flavor of FileSystem? etc)
-	std::vector<std::unique_ptr<vmufs::FileSystem>> vmuFiles;
+	// File system of the currently viewed VMU device.
+	std::unique_ptr<vmufs::FileSystem> vmuFile;
 
 	void Close()
 	{
 		ImGui::CloseCurrentPopup();
 		ImguiVmsFileTexture::deferDeleteTextures(std::move(allFileNames));
 		hoveredEntry = std::nullopt;
-		vmuFiles.clear();
+		vmuFile = nullptr;
 	}
 
 	void RenderFreeSpaceMeter(vmufs::FileSystem& fileSystem)
@@ -1194,7 +1189,7 @@ public:
 		// and re-create devices accordingly.
 		FinalizeMapleChanges();
 
-		vmuFiles.push_back(std::make_unique<vmufs::FileSystem>(bus, port));
+		vmuFile = std::make_unique<vmufs::FileSystem>(bus, port);
 		ImGui::OpenPopup(T("VMU Manager"));
 	}
 
@@ -1206,17 +1201,8 @@ public:
 		if (!ImGui::BeginPopupModal(T("VMU Manager")))
 			return;
 
-		if (vmuFiles.empty())
-		{
-			if (ImGui::Button(T("Done")))
-				Close();
-
-			ImGui::TextUnformatted(T("Unable to initialize VMU. Please file a bug."));
-			ImGui::EndPopup();
-			return;
-		}
-
-		vmufs::FileSystem& fileSystem = *vmuFiles.front();
+		verify(vmuFile != nullptr);
+		vmufs::FileSystem& fileSystem = *vmuFile;
 		bool deviceDisconnected = !fileSystem.IsDeviceLinked();
 		bool reconnected = fileSystem.CheckExternalChanges();
 		if (deviceDisconnected || reconnected)
