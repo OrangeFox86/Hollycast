@@ -300,16 +300,17 @@ void FinalizeMapleChanges()
 		mcfg_CreateDevices();
 		for (unsigned bus = 0; bus < mapleDevicesChanges.size(); bus++)
 		{
-			if (mapleDevicesChanges[bus]) {
+			bool busChanged = mapleDevicesChanges[bus];
+			if (busChanged) {
 				if (auto& device = MapleDevices[bus][5]; device != nullptr)
 					device->requestReconnect();
 			}
 
-			if (expDevicesChanges[bus][0]) {
+			if (busChanged || expDevicesChanges[bus][0]) {
 				if (auto& device = MapleDevices[bus][0]; device != nullptr)
 					device->requestReconnect();
 			}
-			if (expDevicesChanges[bus][1]) {
+			if (busChanged || expDevicesChanges[bus][1]) {
 				if (auto& device = MapleDevices[bus][1]; device != nullptr)
 					device->requestReconnect();
 			}

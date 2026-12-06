@@ -1233,9 +1233,14 @@ ImTextureID ImguiVmsFileTexture::getId()
 	return texid;
 }
 
-void ImguiVmsFileTexture::deferDeleteTexture(std::string name)
+void ImguiVmsFileTexture::deferDeleteTextures(std::vector<std::string>&& names)
 {
-	toDelete.push_back(name);
+	if (!names.empty())
+	{
+		verify(toDelete.empty());
+		toDelete = std::move(names);
+		assert(names.empty());
+	}
 }
 
 void ImguiVmsFileTexture::deleteTextures()

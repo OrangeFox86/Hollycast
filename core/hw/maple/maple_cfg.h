@@ -120,6 +120,7 @@ struct MapleInputState
 };
 extern MapleInputState mapleInputState[4];
 
+// Note: CreateDevices() should not be called after startup for arcade games.
 void mcfg_CreateDevices();
 void mcfg_DestroyDevice(int bus, int port);
 void mcfg_DestroyDevices(bool full = true);

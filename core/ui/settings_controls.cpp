@@ -1006,7 +1006,7 @@ static void gamepadSettingsPopup(const std::shared_ptr<GamepadDevice>& gamepad)
 class VmuManagerPopup
 {
 private:
-	// List of file names found on the VMU(s). Used to clean up associated resources on close.
+	// List of file names found on the VMU(s). Used to clean up associated resources.
 	std::vector<std::string> allFileNames;
 	// Currently hovered VMS file. Note: must be reset to nullopt if the associated FileSystem block is freed.
 	std::optional<vmufs::DirectoryEntry> hoveredEntry;
@@ -1021,11 +1021,7 @@ private:
 	void Close()
 	{
 		ImGui::CloseCurrentPopup();
-		for (std::string name : allFileNames)
-		{
-			ImguiVmsFileTexture::deferDeleteTexture(name);
-		}
-		allFileNames.clear();
+		ImguiVmsFileTexture::deferDeleteTextures(std::move(allFileNames));
 		hoveredEntry = std::nullopt;
 		vmuFiles.clear();
 	}
@@ -1197,7 +1193,6 @@ public:
 		// We should detect any mismatch between a pre-existing maple device, and the device type specified in settings,
 		// and re-create devices accordingly.
 		FinalizeMapleChanges();
-		mcfg_CreateDevices();
 
 		vmuFiles.push_back(std::make_unique<vmufs::FileSystem>(bus, port));
 		ImGui::OpenPopup(T("VMU Manager"));
@@ -1226,6 +1221,7 @@ public:
 		bool reconnected = fileSystem.CheckExternalChanges();
 		if (deviceDisconnected || reconnected)
 		{
+			ImguiVmsFileTexture::deferDeleteTextures(std::move(allFileNames));
 			hoveredEntry = std::nullopt;
 			fileSystem.ClearCachedBlocks();
 		}

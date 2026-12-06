@@ -729,16 +729,19 @@ void mcfg_DeserializeDevices(Deserializer& deser)
 			hasPreExistingDevice[i][j] = MapleDevices[i][j] != nullptr;
 		}
 
-	mcfg_CreateDevices();
-	for (int i = 0; i < MAPLE_PORTS; i++)
-		for (int j = 0; j < MAPLE_DEVS_PER_PORT; j++)
-		{
-			if (hasPreExistingDevice[i][j])
-				continue;
+	if (settings.platform.isConsole())
+	{
+		mcfg_CreateDevices();
+		for (int i = 0; i < MAPLE_PORTS; i++)
+			for (int j = 0; j < MAPLE_DEVS_PER_PORT; j++)
+			{
+				if (hasPreExistingDevice[i][j])
+					continue;
 
-			if (auto& device = MapleDevices[i][j]; device != nullptr)
-				device->requestReconnect();
-		}
+				if (auto& device = MapleDevices[i][j]; device != nullptr)
+					device->requestReconnect();
+			}
+	}
 }
 
 void mcfg_SerializeDefaultDevice(Serializer& ser, MapleDeviceType forType, u32 bus, u32 port, int playerNum)
