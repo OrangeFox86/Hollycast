@@ -215,7 +215,7 @@ public:
 
 		if (fd < 0)
 		{
-			ERROR_LOG(INPUT, "Invalid file descritor received from UsbDeviceConnection");
+			ERROR_LOG(INPUT, "Invalid file descriptor received from UsbDeviceConnection");
 			close_usb_device_connection(env, connection);
 			return nullptr;
 		}
