@@ -143,18 +143,22 @@ void MapleLinkRegistry::commitChanges()
             );
         }
 
-        mcfg_CreateDevices();
-        for (int bus = 0; bus < changes.size(); ++bus)
+        if (!EventManager::isGameRunning() || settings.platform.isConsole())
         {
-            u32 portsMask = changes[bus];
-            DreamLink::forEachPort(
-                portsMask,
-                [bus, portsMask](int port)
-                {
-                    if (auto& device = MapleDevices[bus][port]; device != nullptr)
-                        device->requestReconnect();
-                }
-            );
+            // Note: we simply fail to re-create the devices for arcade games. This is a known limitation.
+            mcfg_CreateDevices();
+            for (int bus = 0; bus < changes.size(); ++bus)
+            {
+                u32 portsMask = changes[bus];
+                DreamLink::forEachPort(
+                    portsMask,
+                    [bus, portsMask](int port)
+                    {
+                        if (auto& device = MapleDevices[bus][port]; device != nullptr)
+                            device->requestReconnect();
+                    }
+                );
+            }
         }
     });
 }
