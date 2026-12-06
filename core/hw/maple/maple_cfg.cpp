@@ -731,6 +731,8 @@ void mcfg_DeserializeDevices(Deserializer& deser)
 
 	if (settings.platform.isConsole())
 	{
+		// https://github.com/OrangeFox86/Hollycast/issues/128
+		// Known limitation: devices are not re-created for arcade games.
 		mcfg_CreateDevices();
 		for (int i = 0; i < MAPLE_PORTS; i++)
 			for (int j = 0; j < MAPLE_DEVS_PER_PORT; j++)

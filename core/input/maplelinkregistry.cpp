@@ -145,7 +145,8 @@ void MapleLinkRegistry::commitChanges()
 
         if (!EventManager::isGameRunning() || settings.platform.isConsole())
         {
-            // Note: we simply fail to re-create the devices for arcade games. This is a known limitation.
+            // https://github.com/OrangeFox86/Hollycast/issues/128
+            // Known limitation: devices are not re-created for arcade games.
             mcfg_CreateDevices();
             for (int bus = 0; bus < changes.size(); ++bus)
             {
