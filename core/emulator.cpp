@@ -592,7 +592,12 @@ void Emulator::run(std::function<void()> func)
 {
 	if (!running())
 	{
-		// If emulator is not running, then run a non-scheduled task on the current thread, once emulator thread finishes.
+		// If emulator is not running, then ensure the emu thread has completed,
+		// and just run the non-scheduled task on the current thread.
+		// Note: we do have a time-of-check/time-of-use gap here,
+		// as we don't hold a lock between 'running()' and 'runOnThread()'.
+		// But, it is thought to be unlikely for these to race in practice. i.e.
+		// the overwhelmingly common case is that if not running, the emu thread has already completed.
 		if (config::ThreadedRendering)
 		{
 			try {
