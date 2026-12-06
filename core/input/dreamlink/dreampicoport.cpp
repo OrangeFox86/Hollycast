@@ -1100,7 +1100,7 @@ void DreamPicoPort::connect(bool autoReconnect) {
 
     internalConnect();
 
-    if (!isConnected() && autoReconnect && !isRetryPointless()) {
+    if (!isConnected() && autoReconnect && !update_required) {
         // Retry again later
         scheduleConnectRetry();
     }
@@ -1352,15 +1352,11 @@ void DreamPicoPort::connectionCallback() {
     if (connect_requested && !isConnected()) {
         internalConnect();
 
-        if (!isConnected() && !isRetryPointless()) {
+        if (!isConnected() && !update_required) {
             // Retry again later
             scheduleConnectRetry();
         }
     }
-}
-
-bool DreamPicoPort::isRetryPointless() const {
-    return (update_required);
 }
 
 const char* DreamPicoPort::fnToName(u32 fnCode) {

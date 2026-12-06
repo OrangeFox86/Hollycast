@@ -20,6 +20,7 @@
 #include "dreampicoport_android_gamepad.h"
 #include <input/dreamlink/dreampicoport.h>
 #include <jni.h>
+#include <android/log.h>
 
 #include <array>
 #include <cstdint>
@@ -27,6 +28,21 @@
 #include <unordered_map>
 #include <mutex>
 #include <cmath>
+#include <string>
+
+static void log_and_clear_jni_exception(JNIEnv *env, const std::string& message)
+{
+	jni::Throwable throwable(env->ExceptionOccurred());
+	env->ExceptionClear();
+
+	const std::string exceptionMessage = throwable.getMessage();
+	const std::string fullMessage = exceptionMessage.empty()
+		? message
+		: message + ": " + exceptionMessage;
+
+	ERROR_LOG(INPUT, "%s", fullMessage.c_str());
+	__android_log_print(ANDROID_LOG_ERROR, "Hollycast", "%s", fullMessage.c_str());
+}
 
 //! Explicitly closes a Java UsbDeviceConnection in order to release its file descriptor
 //! @param[in] env Local Java environment
@@ -43,7 +59,7 @@ static void close_usb_device_connection(JNIEnv *env, jobject connection)
 		env->CallVoidMethod(connection, closeMethod);
 	}
 	if (env->ExceptionCheck()) {
-		env->ExceptionClear();
+		log_and_clear_jni_exception(env, "Exception occurred while closing UsbDeviceConnection");
 	}
 }
 
@@ -58,14 +74,14 @@ static std::optional<std::array<std::uint8_t, 3>> get_firmware_version(JNIEnv *e
 	jmethodID getRawDescriptorsMethod = env->GetMethodID(connectionClass, "getRawDescriptors", "()[B");
 	if (getRawDescriptorsMethod == nullptr)
 	{
-		env->ExceptionClear();
+		log_and_clear_jni_exception(env, "Failed to locate UsbDeviceConnection.getRawDescriptors()");
 		return std::nullopt;
 	}
 
 	jni::ByteArray descriptors(env->CallObjectMethod(connection, getRawDescriptorsMethod));
 	if (env->ExceptionCheck())
 	{
-		env->ExceptionClear();
+		log_and_clear_jni_exception(env, "Exception occurred when calling UsbDeviceConnection.getRawDescriptors()");
 		return std::nullopt;
 	}
 
@@ -356,7 +372,7 @@ static jni::Object find_usb_device_by_vid_pid_serial(
 			if (hasPermissionMethod) {
 				hasPermission = env->CallBooleanMethod(usbManager, hasPermissionMethod, (jobject)device);
 				if (env->ExceptionCheck()) {
-					env->ExceptionClear();
+					log_and_clear_jni_exception(env, "Exception occurred when calling UsbManager.hasPermission()");
 				}
 			}
 
@@ -372,15 +388,11 @@ static jni::Object find_usb_device_by_vid_pid_serial(
 
 			jni::String deviceSerial(env->CallObjectMethod(device, getSerialNumberMethod));
 
-			jni::Throwable throwable(env->ExceptionOccurred());
-			if (!throwable.isNull()) {
-				env->ExceptionClear();
-				ERROR_LOG(
-					INPUT,
-					"getSerialNumber() exception for DreamPicoPort candidate (hasPermission=%d): '%s'",
-					(int)hasPermission,
-					throwable.getMessage().c_str()
-				);
+			if (env->ExceptionCheck()) {
+				const std::string message =
+					"getSerialNumber() exception for DreamPicoPort candidate (hasPermission="
+					+ std::to_string((int)hasPermission) + ")";
+				log_and_clear_jni_exception(env, message);
 				matches = false;
 			} else if (deviceSerial.isNull()) {
 				// Device has no serial — can't match
@@ -494,8 +506,7 @@ static int get_preferred_hardware_bus(JNIEnv *env, jobject inputDevice, const jn
 	));
 
 	if (env->ExceptionCheck()) {
-		ERROR_LOG(INPUT, "Exception occurred when calling InputDevice.getMotionRange()");
-		env->ExceptionClear();
+		log_and_clear_jni_exception(env, "Exception occurred when calling InputDevice.getMotionRange()");
 		return kPreferredHardwareBusErr;
 	}
 
@@ -512,8 +523,7 @@ static int get_preferred_hardware_bus(JNIEnv *env, jobject inputDevice, const jn
 
 	const jfloat dialResolution = env->CallFloatMethod(motionRange, getResolutionMethodId);
 	if (env->ExceptionCheck()) {
-		ERROR_LOG(INPUT, "Exception occurred when calling InputDevice.MotionRange.getResolution()");
-		env->ExceptionClear();
+		log_and_clear_jni_exception(env, "Exception occurred when calling InputDevice.MotionRange.getResolution()");
 		return kPreferredHardwareBusErr;
 	}
 

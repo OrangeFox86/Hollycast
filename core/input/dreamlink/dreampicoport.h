@@ -196,9 +196,6 @@ private:
     //! The connection callback executed from the UI thread
     void connectionCallback();
 
-    //! @return true if retrying connection would never succeed because the firmware needs to be updated
-    bool isRetryPointless() const;
-
     //! Converts a function code mask to function name
     //! @param[in] fnCode The function code mask
     //! @return an associated function name
