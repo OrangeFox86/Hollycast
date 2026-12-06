@@ -345,7 +345,7 @@ public:
 		: name(name), vmsHeader(vmsHeader), iconIndex(iconIndex), allFileNames(allFileNames) {}
 
 	ImTextureID getId() override;
-	static void deferDeleteTextures(std::vector<std::string>&& names);
+	static void deferDeleteTextures(std::vector<std::string>& names);
 	static void deleteTextures();
 
 private:

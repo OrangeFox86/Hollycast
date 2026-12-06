@@ -1016,7 +1016,7 @@ private:
 	void Close()
 	{
 		ImGui::CloseCurrentPopup();
-		ImguiVmsFileTexture::deferDeleteTextures(std::move(allFileNames));
+		ImguiVmsFileTexture::deferDeleteTextures(allFileNames);
 		hoveredEntry = std::nullopt;
 		vmuFile = nullptr;
 	}
@@ -1207,7 +1207,7 @@ public:
 		bool reconnected = fileSystem.CheckExternalChanges();
 		if (deviceDisconnected || reconnected)
 		{
-			ImguiVmsFileTexture::deferDeleteTextures(std::move(allFileNames));
+			ImguiVmsFileTexture::deferDeleteTextures(allFileNames);
 			hoveredEntry = std::nullopt;
 			fileSystem.ClearCachedBlocks();
 		}
