@@ -18,7 +18,7 @@
  */
 #pragma once
 #include "dreamlink.h"
-#include "vmufs.h"
+#include "input/vmufs.h"
 #include "types.h"
 #include "hw/maple/maple_devs.h"
 #include "emulator.h"

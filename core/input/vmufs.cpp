@@ -24,8 +24,8 @@
 #include <cstring>
 #include <optional>
 #include "cfg/option.h"
+#include "dreamlink/maplelink.h"
 #include "hw/maple/maple_devs.h"
-#include "maplelink.h"
 #include "oslib/oslib.h"
 #include "rend/texconv.h"
 #include "stdclass.h"
