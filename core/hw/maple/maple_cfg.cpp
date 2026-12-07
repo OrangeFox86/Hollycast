@@ -599,10 +599,10 @@ void mcfg_CreateDevices()
 
 void mcfg_DestroyDevice(int bus, int port)
 {
-	if (port == 5)
+	if (port == MAPLE_MAIN_DEV_IDX)
 	{
 		// main device
-		for (int i = 0; i <= 5; i++)
+		for (int i = 0; i < MAPLE_DEVS_PER_PORT; i++)
 			MapleDevices[bus][i].reset();
 	}
 	else {
