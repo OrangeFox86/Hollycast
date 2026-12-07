@@ -25,7 +25,8 @@ enum RenderAPI {
 	OpenGL,
 	Vulkan,
 	DirectX9,
-	DirectX11
+	DirectX11,
+	Metal
 };
 
 void gui_settings_video()
@@ -63,6 +64,14 @@ void gui_settings_video()
 		renderApi = DirectX11;
 		perPixel = true;
 		break;
+	case RenderType::Metal:
+		renderApi = Metal;
+		perPixel = false;
+		break;
+	case RenderType::Metal_OIT:
+		renderApi = Metal;
+		perPixel = true;
+		break;
 	}
 	constexpr int apiCount = 0
 		#ifdef USE_VULKAN
@@ -75,6 +84,9 @@ void gui_settings_video()
 			+ 1
 		#endif
 		#ifdef USE_DX11
+			+ 1
+		#endif
+		#ifdef USE_METAL
 			+ 1
 		#endif
 			;
@@ -114,7 +126,15 @@ void gui_settings_video()
 #ifdef USE_DX11
 			ComboBox2Col::Selectable<int>("DirectX 11", &renderApi, DirectX11);
 #endif
+<<<<<<< HEAD
 			ComboBox2Col::EndCombo();
+=======
+#ifdef USE_METAL
+			ImGui::RadioButton("Metal", &renderApi, Metal);
+			ImGui::NextColumn();
+#endif
+			ImGui::Columns(1, nullptr, false);
+>>>>>>> flycast/dev
     	}
     }
 
@@ -191,8 +211,13 @@ void gui_settings_video()
 			OptionCheckbox(T("Frame Pacing (Experimental)"), config::FramePacing,
 					T("Provide the GPU with presentation timing for each frame to replicate original frame pacing."));
 #else
+<<<<<<< HEAD
 			if (isVulkan(config::RendererType))
 				OptionCheckbox(T("Duplicate frames"), config::DupeFrames, T("Duplicate frames on high refresh rate monitors (120 Hz and higher)"));
+=======
+	    	if (isVulkan(config::RendererType) || isMetal(config::RendererType))
+	    		OptionCheckbox(T("Duplicate frames"), config::DupeFrames, T("Duplicate frames on high refresh rate monitors (120 Hz and higher)"));
+>>>>>>> flycast/dev
 #endif
 		}
 		ImGui::Unindent();
@@ -420,6 +445,9 @@ void gui_settings_video()
     	break;
     case DirectX11:
     	config::RendererType = perPixel ? RenderType::DirectX11_OIT : RenderType::DirectX11;
+    	break;
+    case Metal:
+    	config::RendererType = perPixel ? RenderType::Metal_OIT : RenderType::Metal;
     	break;
     }
 }
