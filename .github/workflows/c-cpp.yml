@@ -86,7 +86,7 @@ jobs:
         with:
           fetch-depth: 0
           submodules: recursive
-  
+
       - name: Get git version
         run: |
           version=`git describe --tags --always | cut -d- -f1,2`
@@ -164,56 +164,39 @@ jobs:
           strip artifact/bin/Hollycast
           shell/linux/make-appimage.sh . artifact/bin appimage
           ARCH=$(uname -m)
-<<<<<<< HEAD
-          mv Hollycast-${ARCH}.AppImage artifact/bin
+          mv Hollycast-${ARCH}.AppImage artifact/bin/Hollycast-${FLYCAST_VERSION}-${ARCH}.AppImage
           rm artifact/bin/Hollycast
-=======
-          mv flycast-${ARCH}.AppImage artifact/bin/flycast-${FLYCAST_VERSION}-${ARCH}.AppImage
-          rm artifact/bin/flycast
           if [ "$GITHUB_EVENT_NAME" = 'push' ]; then
             mkdir -p latest
             branchName=`echo ${GITHUB_REF_NAME} | tr / -`
-            echo ${GITHUB_REF#refs/}-$GITHUB_SHA/flycast-${FLYCAST_VERSION}-${ARCH}.AppImage > "latest/latest-${branchName}-${ARCH}"
+            echo ${GITHUB_REF#refs/}-$GITHUB_SHA/Hollycast-${FLYCAST_VERSION}-${ARCH}.AppImage > "latest/latest-${branchName}-${ARCH}"
           fi
->>>>>>> flycast/dev
         if: matrix.config.name == 'x86_64-pc-linux-gnu' || matrix.config.name == 'arm64-pc-linux-gnu'
 
       - name: Package app (macos)
         run: |
           cd artifact/bin
-<<<<<<< HEAD
           codesign --verify --deep --strict --all-architectures --verbose=4 Hollycast.app
-          zip -rm Hollycast.app.zip Hollycast.app
-          cp Hollycast.app.zip "../../${{ matrix.config.packagePath }}"
-=======
-          codesign --verify --deep --strict --all-architectures --verbose=4 Flycast.app
-          zip -rm flycast-${FLYCAST_VERSION}.app.zip Flycast.app
-          cp flycast-${FLYCAST_VERSION}.app.zip "../../${{ matrix.config.packagePath }}"
+          zip -rm Hollycast-${FLYCAST_VERSION}.app.zip Hollycast.app
+          cp Hollycast-${FLYCAST_VERSION}.app.zip "../../${{ matrix.config.packagePath }}"
           if [ "$GITHUB_EVENT_NAME" = 'push' ]; then
             cd ../..
             mkdir -p latest
             branchName=`echo ${GITHUB_REF_NAME} | tr / -`
-            echo ${GITHUB_REF#refs/}-$GITHUB_SHA/flycast-${FLYCAST_VERSION}.app.zip > "latest/latest-${branchName}"
+            echo ${GITHUB_REF#refs/}-$GITHUB_SHA/Hollycast-${FLYCAST_VERSION}.app.zip > "latest/latest-${branchName}"
           fi
->>>>>>> flycast/dev
         if: matrix.config.name == 'apple-darwin'
 
       - name: Package app (windows)
         run: |
-<<<<<<< HEAD
-          powershell Compress-Archive artifact/bin/Hollycast.exe artifact/bin/Hollycast.zip
+          powershell Compress-Archive artifact/bin/Hollycast.exe artifact/bin/Hollycast-${FLYCAST_VERSION}.zip
           rm artifact/bin/Hollycast.exe
-          cp artifact/bin/Hollycast.zip "${{ matrix.config.packagePath }}"
-=======
-          powershell Compress-Archive artifact/bin/flycast.exe artifact/bin/flycast-${FLYCAST_VERSION}.zip 
-          rm artifact/bin/flycast.exe
-          cp artifact/bin/flycast-${FLYCAST_VERSION}.zip "${{ matrix.config.packagePath }}"
+          cp artifact/bin/Hollycast-${FLYCAST_VERSION}.zip "${{ matrix.config.packagePath }}"
           if [ "$GITHUB_EVENT_NAME" = 'push' ]; then
             mkdir -p latest
             branchName=`echo ${GITHUB_REF_NAME} | tr / -`
-            echo ${GITHUB_REF#refs/}-$GITHUB_SHA/flycast-${FLYCAST_VERSION}.zip > "latest/latest-${branchName}"
+            echo ${GITHUB_REF#refs/}-$GITHUB_SHA/Hollycast-${FLYCAST_VERSION}.zip > "latest/latest-${branchName}"
           fi
->>>>>>> flycast/dev
         if: matrix.config.name == 'x86_64-w64-mingw32'
 
       - uses: actions/upload-artifact@v7
@@ -224,41 +207,4 @@ jobs:
             ${{ matrix.config.packagePath || 'artifact/bin' }}
             ${{ !matrix.config.packagePath && 'artifact/lib/libretro' || '' }}
 
-<<<<<<< HEAD
       # Removed Sentry and Rclone steps until they are properly setup for Hollycast
-=======
-      - name: Setup Rclone
-        uses: AnimMouse/setup-rclone@v1
-        with:
-          rclone_config: ${{ secrets.RCLONE_CONFIG }}
-
-      - name: Upload to S3
-        run: |
-          rclone copy artifact/bin scaleway:flycast-builds/${{ matrix.config.destDir }}/${GITHUB_REF#refs/}-$GITHUB_SHA
-          rclone copy latest scaleway:flycast-builds/${{ matrix.config.destDir }}
-        shell: bash
-        if: github.repository == 'flyinghead/flycast' && github.event_name == 'push' && matrix.config.destDir != ''
-
-      - name: Setup Sentry CLI
-        uses: matbour/setup-sentry-cli@v3
-        env:
-          SENTRY_TOKEN: ${{ secrets.SENTRY_TOKEN }}
-        with:
-          url: https://sentry.io
-          token: ${{ env.SENTRY_TOKEN }}
-          organization: flycast
-          project: minidump
-          version: 2.21.2
-        if: ${{ env.SENTRY_TOKEN != '' }}
-
-      - name: Upload symbols to Sentry (Windows, macOS, Linux)
-        run: |
-          VERSION=$(git describe --tags --always)
-          sentry-cli releases new "$VERSION"
-          sentry-cli releases set-commits "$VERSION" --auto
-          sentry-cli debug-files upload symbols
-        shell: bash
-        env:
-          SENTRY_TOKEN: ${{ secrets.SENTRY_TOKEN }}
-        if: ${{ env.SENTRY_TOKEN != '' && (matrix.config.name == 'x86_64-w64-mingw32' || matrix.config.name == 'apple-darwin' || matrix.config.name == 'x86_64-pc-linux-gnu' || matrix.config.name == 'arm64-pc-linux-gnu') && github.event_name == 'push' }}
->>>>>>> flycast/dev

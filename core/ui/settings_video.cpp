@@ -104,6 +104,9 @@ void gui_settings_video()
 #endif
 			"DirectX 9",
 			"DirectX 11",
+#ifdef USE_METAL
+			"Metal",
+#endif
 		});
 		if (ComboBox2Col::BeginCombo(T("Graphics API"), preview))
 		{
@@ -126,15 +129,10 @@ void gui_settings_video()
 #ifdef USE_DX11
 			ComboBox2Col::Selectable<int>("DirectX 11", &renderApi, DirectX11);
 #endif
-<<<<<<< HEAD
-			ComboBox2Col::EndCombo();
-=======
 #ifdef USE_METAL
-			ImGui::RadioButton("Metal", &renderApi, Metal);
-			ImGui::NextColumn();
+			ComboBox2Col::Selectable<int>("Metal", &renderApi, Metal);
 #endif
-			ImGui::Columns(1, nullptr, false);
->>>>>>> flycast/dev
+			ComboBox2Col::EndCombo();
     	}
     }
 
@@ -211,13 +209,8 @@ void gui_settings_video()
 			OptionCheckbox(T("Frame Pacing (Experimental)"), config::FramePacing,
 					T("Provide the GPU with presentation timing for each frame to replicate original frame pacing."));
 #else
-<<<<<<< HEAD
-			if (isVulkan(config::RendererType))
-				OptionCheckbox(T("Duplicate frames"), config::DupeFrames, T("Duplicate frames on high refresh rate monitors (120 Hz and higher)"));
-=======
 	    	if (isVulkan(config::RendererType) || isMetal(config::RendererType))
 	    		OptionCheckbox(T("Duplicate frames"), config::DupeFrames, T("Duplicate frames on high refresh rate monitors (120 Hz and higher)"));
->>>>>>> flycast/dev
 #endif
 		}
 		ImGui::Unindent();
