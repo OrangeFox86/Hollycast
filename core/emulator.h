@@ -190,9 +190,7 @@ public:
 
 	Sh4Executor *getSh4Executor();
 
-	void run(std::function<void()> func) {
-		runner.runOnThread(func);
-	}
+	void run(std::function<void()> func);
 
 	/**
 	 * Run a function after the given duration of time has passed

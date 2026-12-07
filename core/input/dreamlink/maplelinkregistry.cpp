@@ -65,7 +65,7 @@ std::size_t MapleLinkRegistry::registerLinks(const DreamLink::Ptr& dreamlink, u3
         {
             DreamLink::Ptr link = links[bus][port].lock();
 
-            if (link.get() != dreamlink.get() && EventManager::isGameRunning())
+            if (link.get() != dreamlink.get())
             {
                 portReconnectMasks[bus] |= (1 << port);
             }
@@ -92,16 +92,12 @@ std::size_t MapleLinkRegistry::unregisterLinks(const DreamLink* dreamlink)
             DreamLink::Ptr link = wptr.lock();
             if (link && link.get() == dreamlink)
             {
-                const bool reconnect = EventManager::isGameRunning();
                 wptr.reset();
                 link.reset();
 
                 ++numUnregistered;
 
-                if (reconnect)
-                {
-                    portReconnectMasks[bus] |= (1 << port);
-                }
+                portReconnectMasks[bus] |= (1 << port);
             }
         }
     }
@@ -111,26 +107,30 @@ std::size_t MapleLinkRegistry::unregisterLinks(const DreamLink* dreamlink)
 
 void MapleLinkRegistry::commitChanges()
 {
-    std::lock_guard<std::mutex> lock(mutex);
-
-    bool changeDetected = false;
-
-    for (const u32& portsMask : portReconnectMasks)
+    std::array<u32, MAPLE_PORTS> changes;
     {
-        if (portsMask != 0)
+        std::lock_guard<std::mutex> lock(mutex);
+
+        bool changeDetected = false;
+
+        for (const u32& portsMask : portReconnectMasks)
         {
-            changeDetected = true;
-            break;
+            if (portsMask != 0)
+            {
+                changeDetected = true;
+                break;
+            }
         }
+
+        if (!changeDetected)
+            return;
+
+        changes = portReconnectMasks;
+        portReconnectMasks.fill(0);
     }
 
-    if (!changeDetected)
-        return;
-
-    std::array<u32, MAPLE_PORTS> changes = portReconnectMasks;
-    portReconnectMasks.fill(0);
-
     emu.run([changes]() {
+        // Destroy changed devices, then create all devices, then reconnect changed devices
         for (int bus = 0; bus < changes.size(); ++bus)
         {
             u32 portsMask = changes[bus];
@@ -138,9 +138,28 @@ void MapleLinkRegistry::commitChanges()
                 portsMask,
                 [bus, portsMask](int port)
                 {
-                    maple_ReconnectDevice(bus, port);
+                    mcfg_DestroyDevice(bus, port);
                 }
             );
+        }
+
+        if (!EventManager::isGameRunning() || settings.platform.isConsole())
+        {
+            // https://github.com/OrangeFox86/Hollycast/issues/128
+            // Known limitation: devices are not re-created for arcade games.
+            mcfg_CreateDevices();
+            for (int bus = 0; bus < changes.size(); ++bus)
+            {
+                u32 portsMask = changes[bus];
+                DreamLink::forEachPort(
+                    portsMask,
+                    [bus, portsMask](int port)
+                    {
+                        if (auto& device = MapleDevices[bus][port]; device != nullptr)
+                            device->requestReconnect();
+                    }
+                );
+            }
         }
     });
 }
