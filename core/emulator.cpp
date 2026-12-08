@@ -588,6 +588,39 @@ Sh4Executor *Emulator::getSh4Executor()
 		return interpreter;
 }
 
+void Emulator::run(std::function<void()> func)
+{
+	if (!running())
+	{
+		// If emulator is not running, then ensure the emu thread has completed,
+		// and just run the non-scheduled task on the current thread.
+		// Note: we do have a time-of-check/time-of-use gap here,
+		// as we don't hold a lock between 'running()' and 'runOnThread()'.
+		// But, it is thought to be unlikely for these to race in practice. i.e.
+		// the overwhelmingly common case is that if not running, the emu thread has already completed.
+		//
+		// Part of issue https://github.com/OrangeFox86/Hollycast/issues/111:
+		// Address threading concerns from https://github.com/OrangeFox86/Hollycast/pull/125#discussion_r4815256995
+		// Ensure we service this queue somewhere in the UI loop,
+		// in a path where we reasonably expect that emulator is stopped/stopping
+		// and is not transitioning to running state.
+		if (config::ThreadedRendering)
+		{
+			try {
+				checkStatus(true);
+			} catch (const FlycastException& e) {
+				WARN_LOG(COMMON, "%s", e.what());
+				throw e;
+			}
+		}
+
+		func();
+		return;
+	}
+
+	runner.runOnThread(func);
+}
+
 void Emulator::runIn(u64 sh4Duration, const std::function<void()>& func)
 {
 	runner.runOnThread(sh4_sched_now64() + sh4Duration, func);

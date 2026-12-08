@@ -33,7 +33,6 @@ int maple_schid = -1;
 */
 
 static void maple_DoDma();
-static void maple_handle_reconnect();
 static int maple_schd(int tag, int cycles, int jitter, void *arg);
 
 //really hackish
@@ -73,8 +72,6 @@ void maple_vblank()
 		}
 		SDCKBOccupied = false;
 	}
-	if (settings.platform.isConsole())
-		maple_handle_reconnect();
 }
 
 static void maple_SB_MSHTCL_Write(u32 addr, u32 data)
@@ -363,8 +360,6 @@ void maple_Init()
 	maple_Reset();
 }
 
-static u64 reconnect_time;
-
 void maple_Reset()
 {
 	maple_ddt_pending_reset = false;
@@ -376,7 +371,6 @@ void maple_Reset()
 	SB_MDAPRO = 0x00007F00;
 	SB_MMSEL  = 1;
 	mapleDmaOut.clear();
-	reconnect_time = 0;
 }
 
 void maple_Term()
@@ -389,29 +383,13 @@ void maple_Term()
 void maple_ReconnectDevices()
 {
 	mcfg_DestroyDevices();
-	reconnect_time = sh4_sched_now64() + SH4_MAIN_CLOCK / 10;
-}
-
-void maple_ReconnectDevice(int bus, int port)
-{
-	if (port == 5)
+	mcfg_CreateDevices();
+	for (int i = 0; i < MAPLE_PORTS; i++)
 	{
-		// main device
-		for (int i = 0; i <= 5; i++)
-			MapleDevices[bus][i].reset();
-	}
-	else {
-		// sub device
-		MapleDevices[bus][port].reset();
-	}
-	reconnect_time = sh4_sched_now64() + SH4_MAIN_CLOCK / 10;
-}
-
-static void maple_handle_reconnect()
-{
-	if (reconnect_time != 0 && reconnect_time <= sh4_sched_now64())
-	{
-		reconnect_time = 0;
-		mcfg_CreateDevices();
+		for (int j = 0; j < MAPLE_DEVS_PER_PORT; j++)
+		{
+			if (auto& dev = MapleDevices[i][j]; dev != nullptr)
+				dev->requestReconnect();
+		}
 	}
 }

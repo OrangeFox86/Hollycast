@@ -24,7 +24,7 @@
 #include "log/LogManager.h"
 #include "hw/maple/maple_if.h"
 #include "imgui_stdlib.h"
-#include "input/dreampotato.h"
+#include "input/dreamlink/dreampotato.h"
 #include <algorithm>
 
 #ifdef GDB_SERVER
@@ -306,7 +306,58 @@ public:
 	}
 };
 
-void gui_display_settings_header(ImVec2 normal_padding, std::array<bool, 4>& mapleDevicesChanges, std::array<std::array<bool, 2>, 4>& expDevicesChanges)
+static std::array<bool, 4> mapleDevicesChanges;
+static std::array<std::array<bool, 2>, 4> expDevicesChanges;
+
+void FinalizeMapleChanges()
+{
+	dreampotato::update();
+	// Don't change device configuration if an arcade game is running
+	if (!game_started || settings.platform.isConsole())
+	{
+		// Destroy changed devices, then create all devices, then reconnect changed devices
+		for (unsigned bus = 0; bus < mapleDevicesChanges.size(); bus++)
+		{
+			if (mapleDevicesChanges[bus]) {
+				mcfg_DestroyDevice(bus, 5); // also destroys expansion devices
+			}
+			else
+			{
+				if (expDevicesChanges[bus][0]) {
+					mcfg_DestroyDevice(bus, 0);
+					reset_vmus();
+				}
+				if (expDevicesChanges[bus][1]) {
+					mcfg_DestroyDevice(bus, 1);
+					reset_vmus();
+				}
+			}
+		}
+
+		mcfg_CreateDevices();
+		for (unsigned bus = 0; bus < mapleDevicesChanges.size(); bus++)
+		{
+			bool busChanged = mapleDevicesChanges[bus];
+			if (busChanged) {
+				if (auto& device = MapleDevices[bus][5]; device != nullptr)
+					device->requestReconnect();
+			}
+
+			if (busChanged || expDevicesChanges[bus][0]) {
+				if (auto& device = MapleDevices[bus][0]; device != nullptr)
+					device->requestReconnect();
+			}
+			if (busChanged || expDevicesChanges[bus][1]) {
+				if (auto& device = MapleDevices[bus][1]; device != nullptr)
+					device->requestReconnect();
+			}
+		}
+	}
+	mapleDevicesChanges = {};
+	expDevicesChanges = {};
+}
+
+void gui_display_settings_header(ImVec2 normal_padding)
 {
 	ImguiStyleVar _(ImGuiStyleVar_FramePadding, normal_padding);
 	ImGui::PushFont(settingsTitleFont, 0.0f);
@@ -320,31 +371,9 @@ void gui_display_settings_header(ImVec2 normal_padding, std::array<bool, 4>& map
     		mainui_reinit();
     	}
 
-        gui_hide_settings();
+		gui_hide_settings();
 
-    	dreampotato::update();
- 		if (game_started && settings.platform.isConsole())
-		{
-			for (unsigned bus = 0; bus < mapleDevicesChanges.size(); bus++)
-			{
-				if (mapleDevicesChanges[bus]) {
-					maple_ReconnectDevice(bus, 5);
-				}
-				else
-				{
-					if (expDevicesChanges[bus][0]) {
-						maple_ReconnectDevice(bus, 0);
-						reset_vmus();
-					}
-					if (expDevicesChanges[bus][1]) {
-						maple_ReconnectDevice(bus, 1);
-						reset_vmus();
-					}
-				}
-			}
-    	}
-    	mapleDevicesChanges = {};
-    	expDevicesChanges = {};
+		FinalizeMapleChanges();
        	SaveSettings();
     }
 	if (game_started)
@@ -453,9 +482,9 @@ void gui_display_settings()
 		// low width
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ScaledVec2(4, 6));
 
-	if (settingsTabBar.BeginTabBar("settings"))
-	{
-		gui_display_settings_header(normal_padding, mapleDevicesChanges, expDevicesChanges);
+    if (settingsTabBar.BeginTabBar("settings"))
+    {
+		gui_display_settings_header(normal_padding);
 
 		if (settingsTabBar.BeginTab(ICON_FA_TOOLBOX, "General"))
 		{

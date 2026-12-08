@@ -36,6 +36,7 @@ void gui_settings_video();
 void gui_settings_audio();
 void gui_settings_network();
 void gui_settings_about();
+void FinalizeMapleChanges();
 void reset_vmus();
 void error_popup();
 
