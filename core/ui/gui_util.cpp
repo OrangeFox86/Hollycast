@@ -305,7 +305,9 @@ float gui_SelectableWidth()
 	// - Should be called at the start of the row, otherwise indentation can't be detected accurately
 	// - Should not be called in a container which decides its width based on width of its children (e.g. popup)
 	//   (This check doesn't catch all such situations but works as a starting point)
-	verify((ImGui::GetCurrentWindowRead()->Flags & ImGuiWindowFlags_AlwaysAutoResize) == 0);
+	verify(
+		(ImGui::GetCurrentWindowRead()->Flags & ImGuiWindowFlags_AlwaysAutoResize) == 0
+		|| (ImGui::GetCurrentWindowRead()->ChildFlags & ImGuiChildFlags_AutoResizeX) == 0);
 
 	// Calculate a width such that values and tooltips are aligned even for indented rows.
 	//    ┌──────────────────────────────────┐
