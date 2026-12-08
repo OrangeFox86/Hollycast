@@ -206,7 +206,6 @@ private:
 	const char* nextFrameActiveLabel = nullptr;
 	float maxTabWidth;
 	float maxContentWidth;
-	float contentMargin = 0.f;
 	// Rows are limited to maxContentWidth; any extra width becomes margins on the left and right,
 	// up to maxMargin each. These are unscaled values.
 	static constexpr float maxMargin = 300.f;
@@ -271,19 +270,14 @@ public:
 		if (isActiveTab) {
 			ImGui::EndChild(); // ##verticalTabBar
 			ImGui::SameLine();
-			ImGui::BeginChild(label, ImVec2(0, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling);
+			ImGui::BeginChild(label, ImVec2(0, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders,
+					ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
 
-			contentMargin = ImClamp((ImGui::GetContentRegionAvail().x - uiScaled(maxContentWidth)) / 2, 0.f, uiScaled(maxMargin));
-			if (contentMargin > 0.f)
-			{
-				ImGui::Indent(contentMargin);
-				// GetContentRegionAvail() uses ContentRegionRect outside of tables/columns
-				ImGuiWindow* window = ImGui::GetCurrentWindow();
-				window->WorkRect.Max.x -= contentMargin;
-				window->ContentRegionRect.Max.x -= contentMargin;
-				// The default item width is based on the whole window width, so it would overrun the margin
-				ImGui::PushItemWidth(ImTrunc(ImGui::GetContentRegionAvail().x * 0.65f));
-			}
+			float availableWidth = ImGui::GetContentRegionAvail().x;
+			float contentMargin = ImClamp((availableWidth - uiScaled(maxContentWidth)) / 2, 0.f, uiScaled(maxMargin));
+			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + contentMargin);
+			ImGui::BeginChild("##contentContainer", ImVec2(ImMax(1.f, availableWidth - contentMargin * 2), 0),
+					ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_DragScrolling);
 		}
 
 		return isActiveTab;
@@ -291,14 +285,10 @@ public:
 
 	void EndTab()
 	{
-		if (contentMargin > 0.f)
-		{
-			ImGui::PopItemWidth();
-			ImGuiWindow* window = ImGui::GetCurrentWindow();
-			window->WorkRect.Max.x += contentMargin;
-			window->ContentRegionRect.Max.x += contentMargin;
-			ImGui::Unindent(contentMargin);
-		}
+		// Calling the scroll funcs for each child allows drag scrolling to work in both the '##contentContainer' area and in the 'label' margins.
+		scrollWhenDraggingOnVoid();
+		windowDragScroll();
+		ImGui::EndChild(); // ##contentContainer
 		scrollWhenDraggingOnVoid();
 		windowDragScroll();
 		ImGui::EndChild(); // 'label' (active tab)
