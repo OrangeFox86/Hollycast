@@ -1536,7 +1536,9 @@ void gui_settings_controls(std::array<bool, 4>& mapleDevicesChanges, std::array<
 									config::NetworkExpansionDevices[bus][port] = 1;
 								}
 								else {
-									config::MapleExpansionDevices[bus][port] = (MapleDeviceType)subtype;
+									if (subtype != MDT_DreamLink) {
+										config::MapleExpansionDevices[bus][port] = (MapleDeviceType)subtype;
+									}
 									config::NetworkExpansionDevices[bus][port] = 0;
 								}
 								expDevicesChanges[bus][port] = true;
