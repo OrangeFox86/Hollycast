@@ -8,7 +8,7 @@ directories increases future merge conflicts.
 
 Primary (edit freely):
 - `core/hw/maple/`
-- `core/linux/`
+- `core/input/`
 - `core/ui/`
 
 Everything else (emulation core, renderers, audio, `shell/`, build files, etc.) is
