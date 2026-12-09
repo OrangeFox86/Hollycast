@@ -33,6 +33,11 @@ take the code off the happy path.
   `GetWindowDrawList()`, `GetMainViewport()`, etc.
 - If a public API truly cannot do the job, ask the user before using an internal.
 
+## Git workflow
+
+- Always branch from `dev` and merge back into `dev`.
+- `master` is reserved for the release train. Never branch from, commit to, or merge into it.
+
 ## General
 
 - Match the surrounding code style; comment only where clarification is needed.
