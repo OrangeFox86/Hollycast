@@ -35,8 +35,8 @@ take the code off the happy path.
 
 ## Git workflow
 
-- Always branch from `dev` and merge back into `dev`.
-- `master` is reserved for the release train. Never branch from, commit to, or merge into it.
+- For any new feature, branch from `dev` and merge back into `dev`.
+- `master` is reserved for the release train and critical bug fixes.
 
 ## Copyright headers
 
