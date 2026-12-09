@@ -38,6 +38,36 @@ take the code off the happy path.
 - Always branch from `dev` and merge back into `dev`.
 - `master` is reserved for the release train. Never branch from, commit to, or merge into it.
 
+## Copyright headers
+
+- Every existing file you change must have the text
+  `Portions Copyright <first year of edit> The Hollycast Authors` in the comment block
+  near the top of the file. Add it if missing; if already present, leave it unchanged.
+- Every new file must start with this comment block (use the creation year; adapt
+  the comment syntax for non-C-style files):
+
+```
+/*
+    Copyright <creation year> The Hollycast Authors
+
+    This file is part of Hollycast.
+    https://github.com/OrangeFox86/Hollycast
+
+    Hollycast is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 2 of the License, or
+    (at your option) any later version.
+
+    Hollycast is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Hollycast.  If not, see <https://www.gnu.org/licenses/>.
+*/
+```
+
 ## General
 
 - Match the surrounding code style; comment only where clarification is needed.
