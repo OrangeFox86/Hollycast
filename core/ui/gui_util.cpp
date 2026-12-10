@@ -297,7 +297,6 @@ float gui_RowHeight()
 float gui_SelectableWidth()
 {
 	// Preconditions:
-	// - Should be called at the start of the row, otherwise indentation can't be detected accurately
 	// - Should not be called in a container which decides its width based on width of its children (e.g. popup)
 	//   (This check doesn't catch all such situations but works as a starting point)
 	verify(
