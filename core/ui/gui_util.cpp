@@ -351,10 +351,9 @@ void renderRowTooltip(const char* help, float rowHeight)
 	{
 		ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
 
-		// Max out tooltip width to avoid it being too wide
 		float tooltipWrapPos = ImMin(
 			ImGui::GetMainViewport()->Size.x,
-			uiScaled(400.0f)
+			uiScaled(400.0f) - gui_RowHeight() - ImGui::GetStyle().ItemSpacing.x
 		);
 		ImGui::PushTextWrapPos(tooltipWrapPos);
 		ImGui::TextWrapped("%s", help); // Render 'help'
