@@ -332,12 +332,6 @@ float uiSettingTitleFontSize()
 	return uiScaled(20.0f);
 }
 
-static void sameLineAt(float screenX)
-{
-	ImGui::SameLine();
-	ImGui::SetCursorScreenPos(ImVec2(screenX, ImGui::GetCursorScreenPos().y));
-}
-
 void renderRowSeparator()
 {
 	float thickness = 1.0f;
@@ -459,9 +453,9 @@ bool OptionArrowButtons(const char *name, config::Option<int>& option, int min, 
 	// 'value' uses slightly larger font size than other items in 'selectable'
 	ImGui::PushFont(settingsValueFont, uiLargeFontSize());
 	std::string valueText = strprintf(format, option.get());
-	float helpX = rowStartX + selectableWidth + ImGui::GetStyle().ItemSpacing.x;
-	float valueX = helpX - ImGui::CalcTextSize(valueText.c_str()).x - buttonsAndSpacingWidth;
-	sameLineAt(valueX);
+	float helpOffset = gui_SelectableWidth() + ImGui::GetStyle().ItemSpacing.x;
+	float valueOffset = helpOffset - ImGui::CalcTextSize(valueText.c_str()).x - buttonsAndSpacingWidth;
+	ImGui::SameLine(valueOffset);
 	ImGui::AlignTextToFramePadding();
 	ImGui::TextUnformatted(valueText.c_str()); // Render 'value'
 	ImGui::PopFont();
@@ -487,7 +481,7 @@ bool OptionArrowButtons(const char *name, config::Option<int>& option, int min, 
 
 	if (help != nullptr)
 	{
-		sameLineAt(helpX);
+		ImGui::SameLine(helpOffset);
 		renderRowTooltip(help, ImGui::GetFrameHeight());
 	}
 
@@ -713,7 +707,7 @@ static void renderHeaderAddRefresh(const char* name, const char* help, bool enab
 	}
 
 	ImGui::BeginDisabled(!enableButtons);
-	sameLineAt(rowStartX + selectableWidth - buttonsWidth);
+	ImGui::SameLine(selectableWidth - buttonsWidth);
 	*outAdd = ImGui::Button(ICON_FA_FOLDER_PLUS);
 	ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
 	ImGui::SetItemTooltip("%s", T("Add"));
@@ -732,7 +726,7 @@ static void renderHeaderAddRefresh(const char* name, const char* help, bool enab
 
 	if (help != nullptr)
 	{
-		sameLineAt(rowStartX + selectableWidth + ImGui::GetStyle().ItemSpacing.x);
+		ImGui::SameLine(selectableWidth + ImGui::GetStyle().ItemSpacing.x);
 		renderRowTooltip(help, ImGui::GetFrameHeight());
 	}
 }
@@ -769,7 +763,7 @@ void FolderList::HeaderImportExport(const char* name, const char* help, bool use
 			+ ImGui::GetStyle().FramePadding.x * 4
 			+ ImGui::GetStyle().ItemSpacing.x;
 
-		sameLineAt(rowStartX + selectableWidth - buttonsWidth);
+		ImGui::SameLine(selectableWidth - buttonsWidth);
 		outImport = ImGui::Button(labelImport);
 
 		ImGui::SameLine();
@@ -779,7 +773,7 @@ void FolderList::HeaderImportExport(const char* name, const char* help, bool use
 
 	if (help != nullptr)
 	{
-		sameLineAt(rowStartX + selectableWidth + ImGui::GetStyle().ItemSpacing.x);
+		ImGui::SameLine(selectableWidth + ImGui::GetStyle().ItemSpacing.x);
 		renderRowTooltip(help, ImGui::GetFrameHeight());
 	}
 }
@@ -798,7 +792,7 @@ void FolderList::Header(const char* name, const char* help)
 
 	if (help != nullptr)
 	{
-		sameLineAt(rowStartX + selectableWidth + ImGui::GetStyle().ItemSpacing.x);
+		ImGui::SameLine(selectableWidth + ImGui::GetStyle().ItemSpacing.x);
 		renderRowTooltip(help, ImGui::GetFrameHeight());
 	}
 }
