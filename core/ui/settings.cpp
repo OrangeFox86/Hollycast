@@ -271,13 +271,13 @@ public:
 			ImGui::EndChild(); // ##verticalTabBar
 			ImGui::SameLine();
 			ImGui::BeginChild(label, ImVec2(0, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders,
-					ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+					ImGuiWindowFlags_DragScrolling);
 
 			float availableWidth = ImGui::GetContentRegionAvail().x;
 			float contentMargin = ImClamp((availableWidth - uiScaled(maxContentWidth)) / 2, 0.f, uiScaled(maxMargin));
+			float contentWidth = availableWidth - (contentMargin * 2);
 			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + contentMargin);
-			ImGui::BeginChild("##contentContainer", ImVec2(ImMax(1.f, availableWidth - contentMargin * 2), 0),
-					ImGuiChildFlags_NavFlattened, ImGuiWindowFlags_DragScrolling);
+			ImGui::BeginChild("##contentContainer", ImVec2(contentWidth, 0), ImGuiChildFlags_AutoResizeY);
 		}
 
 		return isActiveTab;

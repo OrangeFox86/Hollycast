@@ -294,11 +294,6 @@ float gui_RowHeight()
 	return uiScaled(40.0f);
 }
 
-float gui_RowMaxWidth()
-{
-	return uiScaled(400.0f);
-}
-
 float gui_SelectableWidth()
 {
 	// Preconditions:
@@ -356,9 +351,10 @@ void renderRowTooltip(const char* help, float rowHeight)
 	{
 		ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
 
+		// Max out tooltip width to avoid it being too wide
 		float tooltipWrapPos = ImMin(
 			ImGui::GetMainViewport()->Size.x,
-			gui_RowMaxWidth() - gui_RowHeight() - ImGui::GetStyle().ItemSpacing.x
+			uiScaled(400.0f)
 		);
 		ImGui::PushTextWrapPos(tooltipWrapPos);
 		ImGui::TextWrapped("%s", help); // Render 'help'
