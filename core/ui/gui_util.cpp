@@ -427,8 +427,6 @@ template bool OptionSlider(const char *name, config::Option<int, false>& option,
 bool OptionArrowButtons(const char *name, config::Option<int>& option, int min, int max, const char *help, const char *format)
 {
 	ImguiID id(name);
-	const float rowStartX = ImGui::GetCursorScreenPos().x;
-	const float selectableWidth = gui_SelectableWidth();
 
 	// |----row---------------------|
 	// |----selectable-------|
@@ -682,7 +680,6 @@ template void OptionComboBox<false>(const char *name, config::Option<int, false>
 static void renderHeaderAddRefresh(const char* name, const char* help, bool enableButtons, bool* outAdd, bool* outRefresh)
 {
 	ImGui::PushID(name);
-	float rowStartX = ImGui::GetCursorScreenPos().x;
 	float selectableWidth = gui_SelectableWidth();
 
 	ImGui::PushFont(regularFont, uiSettingTitleFontSize());
@@ -739,7 +736,6 @@ void FolderList::HeaderAddRefresh(const char* name, const char* help, bool& outA
 void FolderList::HeaderImportExport(const char* name, const char* help, bool useSafFilePicker, bool& outImport, bool& outExport)
 {
 	ImGui::PushID(name);
-	float rowStartX = ImGui::GetCursorScreenPos().x;
 	float selectableWidth = gui_SelectableWidth();
 
 	ImGui::PushFont(regularFont, uiSettingTitleFontSize());
@@ -776,7 +772,6 @@ void FolderList::HeaderImportExport(const char* name, const char* help, bool use
 void FolderList::Header(const char* name, const char* help)
 {
 	ImGui::PushID(name);
-	float rowStartX = ImGui::GetCursorScreenPos().x;
 	float selectableWidth = gui_SelectableWidth();
 
 	ImGui::PushFont(regularFont, uiSettingTitleFontSize());
