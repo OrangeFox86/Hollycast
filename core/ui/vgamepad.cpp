@@ -36,6 +36,8 @@
 #include "hw/naomi/card_reader.h"
 #include "hw/maple/maple_devs.h"
 #include "stbi.h"
+#include "settings.h"
+#include "emulator.h"
 
 namespace vgamepad
 {
@@ -73,7 +75,6 @@ void displayCommands()
 	if (ImGui::Button(i18n::T("Save"), ScaledVec2(150, 50)))
 	{
 		stopEditing(false);
-		gui_setState(GuiState::Settings);
 	}
 	ImGui::SameLine();
 	if (ImGui::Button(i18n::T("Reset"), ScaledVec2(150, 50)))
@@ -87,7 +88,6 @@ void displayCommands()
 	if (ImGui::Button(i18n::T("Cancel"), ScaledVec2(150, 50)))
 	{
 		stopEditing(true);
-		gui_setState(GuiState::Settings);
 	}
     ImGui::End();
 }
@@ -332,7 +332,7 @@ void setAnalogStick(float x, float y) {
 }
 
 float getControlWidth(ControlId control) {
-	return Controls[control].size.x;	
+	return Controls[control].size.x;
 }
 
 void toggleServiceMode()
@@ -405,7 +405,7 @@ void draw()
 			// mark done
 			Controls[Left].pos.x = 1e-12f;
 	}
-		
+
 	ImDrawList *drawList = ImGui::GetBackgroundDrawList();
 	drawButton(drawList, Controls[Left], kcode[0] & buttonMap[Left]);
 	drawButton(drawList, Controls[Up], kcode[0] & buttonMap[Up]);
@@ -947,6 +947,13 @@ static void stopEditing(bool canceled)
 		loadLayout();
 	else
 		saveLayout();
+
+	// Settings were previously closed in order to display VJoyEdit. Restore GUI state and show settings again.
+	if (EventManager::isGameRunning())
+		gui_setState(GuiState::Commands);
+	else
+		gui_setState(GuiState::Main);
+	gui_show_settings();
 }
 
 }	// namespace vgamepad
