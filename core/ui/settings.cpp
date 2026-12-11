@@ -25,7 +25,6 @@
 #include "hw/maple/maple_if.h"
 #include "imgui_stdlib.h"
 #include "input/dreamlink/dreampotato.h"
-#include <algorithm>
 
 #ifdef GDB_SERVER
 #include "hw/mem/addrspace.h"

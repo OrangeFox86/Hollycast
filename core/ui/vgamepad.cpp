@@ -948,6 +948,7 @@ static void stopEditing(bool canceled)
 	else
 		saveLayout();
 
+	// Settings were previously closed in order to display VJoyEdit. Restore GUI state and show settings again.
 	if (EventManager::isGameRunning())
 		gui_setState(GuiState::Commands);
 	else
