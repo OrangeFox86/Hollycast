@@ -277,9 +277,10 @@ public:
 			ImGui::BeginChild(label, ImVec2(0, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders,
 					ImGuiWindowFlags_DragScrolling);
 
-			// Reserve the scrollbar width even when it is hidden so the content doesn't shift.
-			float availableWidth = ImMax(1.0f, ImGui::GetContentRegionAvail().x
-					- (ImGui::GetCurrentWindow()->ScrollbarY ? 0.0f : ImGui::GetStyle().ScrollbarSize));
+			// GetContentRegionAvail already subtracted the scrollbar width, but only when the scrollbar is visible.
+            // To keep content from shifting over, subtract the scrollbar width ourselves when scrollbar is hidden.
+			float availableWidth = ImGui::GetContentRegionAvail().x
+					- (ImGui::GetScrollMaxY() > 0.0f ? 0.0f : ImGui::GetStyle().ScrollbarSize);
 			float contentMargin = ImMax(availableWidth - MaxContentWidth(), 0.0f) / 2;
 			float contentWidth = availableWidth - (contentMargin * 2);
 			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + contentMargin);
