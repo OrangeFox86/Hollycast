@@ -172,7 +172,11 @@ static void loadSpecialSettings()
 				// Pro Pinball - Trilogy (EU)
 				|| prod_id == "T30701D 50"
 				// Jikkyo Powerful Pro Yakyu
-				|| prod_id == "T9507M")
+				|| prod_id == "T9507M"
+				// Pia Carrott 2
+				|| prod_id == "T20109M"
+				// Shinki Sekai Evolution
+				|| prod_id == "T38701M")
 		{
 			INFO_LOG(BOOT, "Enabling RTT Copy to VRAM for game %s", prod_id.c_str());
 			config::RenderToTextureBuffer.override(true);
@@ -644,10 +648,9 @@ int getGamePlatform(const std::string& filename)
 	std::string extension = get_file_extension(filename);
 	if (extension.empty())
 		return DC_PLATFORM_DREAMCAST;	// unknown
-	if (extension == "zip" || extension == "7z")
+	if (extension == "zip" || extension == "7z"
+			|| extension == "bin" || extension == "dat" || extension == "lst")
 		return naomi_cart_GetPlatform(filename.c_str());
-	if (extension == "bin" || extension == "dat")
-		return DC_PLATFORM_NAOMI;
 
 	return DC_PLATFORM_DREAMCAST;
 }
@@ -770,7 +773,7 @@ void Emulator::loadGame(const char *path, LoadProgress *progress)
 			if (config::GGPOEnable)
 				dc_loadstate(-1);
 			else if (config::AutoLoadState && !naomiNetworkSupported() && !settings.naomi.multiboard)
-				dc_loadstate(config::SavestateSlot);
+				dc_loadstate(config::SavestateSlot, true);
 #endif
 		}
 
@@ -997,7 +1000,7 @@ void Emulator::loadstate(Deserializer& deser)
 #if FEAT_AREC == DYNAREC_JIT
 	aica::arm::recompiler::flush();
 #endif
-	mmu_flush_table();
+	mmu::flushTable();
 #if FEAT_SHREC != DYNAREC_NONE
 	bm_Reset();
 #endif
@@ -1006,7 +1009,7 @@ void Emulator::loadstate(Deserializer& deser)
 
 	dc_deserialize(deser);
 
-	mmu_set_state();
+	mmu::setState();
 	getSh4Executor()->ResetCache();
 	EventManager::event(Event::LoadState);
 }

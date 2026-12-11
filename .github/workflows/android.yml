@@ -39,6 +39,12 @@ jobs:
           key: ccache-android-${{ github.sha }}
           restore-keys: ccache-android-
 
+      - name: Get git version
+        run: |
+          version=`git describe --tags --always | cut -d- -f1,2`
+          echo "FLYCAST_VERSION=$version" >> $GITHUB_ENV
+        shell: bash
+
       - name: Disable release signing
         run: sed -i 's/signingConfigs.getByName("release")/signingConfigs.getByName("debug")/' shell/android-studio/flycast/build.gradle.kts
         if: github.repository != 'OrangeFox86/Hollycast' || github.event_name != 'push'

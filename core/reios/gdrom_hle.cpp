@@ -168,7 +168,7 @@ static void GDROM_HLE_ReadTOC()
 	for (std::size_t i = 0; i < std::size(toc); i++) {
 		toc[i] = SWAP32(toc[i]);
 	}
-	if (!mmu_enabled())
+	if (!mmu::enabled())
 	{
 		u32* pDst = (u32*)GetMemPtr(dest, sizeof(toc));
 		if (pDst != NULL)
@@ -184,7 +184,7 @@ static void GDROM_HLE_ReadTOC()
 static void readSectors(u32 addr, u32 sector, u32 count, bool virtualAddr)
 {
 	gd_hle_state.cur_sector = sector + count - 1;
-	if (!virtualAddr || !mmu_enabled())
+	if (!virtualAddr || !mmu::enabled())
 	{
 		u8 * pDst = GetMemPtr(addr, count * 2048);
 
@@ -288,9 +288,9 @@ static void GDCC_HLE_GETSCD()
 		gd_hle_state.cur_sector = cdda.CurrAddr.FAD;
 	u8 scd[100];
 	gd_get_subcode(format, gd_hle_state.cur_sector, scd);
-	verify(scd[3] == size);
+	size = std::min<u32>(size, scd[3]);
 
-	if (!mmu_enabled() && GetMemPtr(dest, size) != NULL)
+	if (!mmu::enabled() && GetMemPtr(dest, size) != nullptr)
 		memcpy(GetMemPtr(dest, size), scd, size);
 	else
 	{
@@ -351,7 +351,6 @@ static void multi_xfer()
 			}
 			if (gd_hle_state.multi_read_offset >= 2048)
 			{
-				verify(gd_hle_state.multi_read_offset == 2048);
 				gd_hle_state.multi_read_sector++;
 				gd_hle_state.multi_read_offset = 0;
 				break;

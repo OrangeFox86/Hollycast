@@ -97,13 +97,15 @@ struct DX11OITRenderer : public DX11Renderer
 
 	void resizeInternal(u32 width, u32 height)
 	{
-		if (width > maxWidth || height > maxHeight || opaqueTex == nullptr)
+		if (width > maxWidth || height > maxHeight)
 		{
 			maxWidth = std::max(maxWidth, width);
 			maxHeight = std::max(maxHeight, height);
 			buffers.resize(maxWidth, maxHeight);
-
-			createTexAndRenderTarget(opaqueTex, opaqueRenderTarget, maxWidth, maxHeight);
+		}
+		if (width != this->width || height != this->height || opaqueTex == nullptr)
+		{
+			createTexAndRenderTarget(opaqueTex, opaqueRenderTarget, width, height);
 			multipassTex.reset();
 			multipassRenderTarget.reset();
 			multipassTextureView.reset();
@@ -115,7 +117,7 @@ struct DX11OITRenderer : public DX11Renderer
 			device->CreateShaderResourceView(opaqueTex, &viewDesc, &opaqueTextureView.get());
 
 			// For depth pass. Use a 32-bit format for depth to avoid loss of precision
-			createDepthTexAndView(depthStencilTex2, depthStencilView2, maxWidth, maxHeight, DXGI_FORMAT_R32G8X24_TYPELESS, D3D11_BIND_SHADER_RESOURCE);
+			createDepthTexAndView(depthStencilTex2, depthStencilView2, width, height, DXGI_FORMAT_R32G8X24_TYPELESS, D3D11_BIND_SHADER_RESOURCE);
 			stencilView.reset();
 			viewDesc.Format = DXGI_FORMAT_X32_TYPELESS_G8X24_UINT;
 			device->CreateShaderResourceView(depthStencilTex2, &viewDesc, &stencilView.get());
@@ -123,24 +125,19 @@ struct DX11OITRenderer : public DX11Renderer
 			depthView.reset();
 			viewDesc.Format = DXGI_FORMAT_R32_FLOAT_X8X24_TYPELESS;
 			device->CreateShaderResourceView(depthStencilTex2, &viewDesc, &depthView.get());
-
-			createDepthTexAndView(depthTex, depthTexView, maxWidth, maxHeight, DXGI_FORMAT_R32G8X24_TYPELESS);
 		}
-		else if (!depthTex)
-			createDepthTexAndView(depthTex, depthTexView, maxWidth, maxHeight, DXGI_FORMAT_R32G8X24_TYPELESS);
 	}
 
 	void resize(int width, int height) override
 	{
-		DX11Renderer::resize(width, height);
-		depthTexView.reset();
-		depthTex.reset();
 		resizeInternal(width, height);
+		DX11Renderer::resize(width, height);
 	}
 
 	void setRTTSize(int width, int height) override
 	{
 		resizeInternal(width, height);
+		DX11Renderer::resize(width, height);
 	}
 
 	void Term() override
@@ -552,12 +549,22 @@ struct DX11OITRenderer : public DX11Renderer
 		buffers.bind();
 		deviceContext->ClearDepthStencilView(depthTexView, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 0.f, 0);
 		deviceContext->ClearDepthStencilView(depthStencilView2, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 0.f, 0);
-		if (rendContext->clearFramebuffer && !rendContext->isRTT)
+		if (!rendContext->isRTT)
 		{
-			float colors[4];
-			VO_BORDER_COL.getRGBColor(colors);
-			colors[3] = 1.f;
-			deviceContext->ClearRenderTargetView(opaqueRenderTarget, colors);
+			if (rendContext->clearFramebuffer)
+			{
+				float colors[4];
+				VO_BORDER_COL.getRGBColor(colors);
+				colors[3] = 1.f;
+				deviceContext->ClearRenderTargetView(opaqueRenderTarget, colors);
+			}
+			else
+			{
+				// Draw on the last rendered frame
+				std::swap(opaqueTex, fbTex);
+				std::swap(opaqueRenderTarget, fbRenderTarget);
+				std::swap(opaqueTextureView, fbTextureView);
+			}
 		}
 
 		RenderPass previous_pass {};
