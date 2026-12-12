@@ -181,6 +181,14 @@ private:
         u8 week_day;
     };
 
+    // A date in binary.
+    struct BinaryDate
+    {
+        u8 century, year, month, day, hour, minute, second;
+        // 0=Mon thru 6=Sun
+        u8 week_day;
+    };
+
     class DirectoryEntry
     {
         u8* data;
@@ -312,5 +320,48 @@ public:
         Iterator end();
 
         std::vector<DirectoryEntry> GetFiles();
+    };
+
+    enum class FileMode : u16
+    {
+        CopyProtected = 1,
+        Game = 2,
+    };
+
+    // https://vmudev.net/formats.html#formats_vmi
+    // TODO2: implement methods.
+    class VMIInfo
+    {
+    public:
+        static constexpr int Size = 0x6c; // 108
+
+        static constexpr int ChecksumSize = 4;
+        static constexpr int DescriptionSize = 0x20;
+        static constexpr int CopyrightSize = 0x20;
+        static constexpr int CreationTimeSize = 8;
+        static constexpr int VmsResourceNameSize = 8;
+        static constexpr int VmuFileNameSize = 0xc;
+
+        u8* GetChecksum();
+        std::string GetDescription();
+        std::string GetCopyright();
+        BinaryDate GetCreationTime();
+
+        u16 GetVersion();
+        u16 GetFileNumber();
+
+        // Filename of the companion .VMS in the same directory.
+        // Note: we ignore this and just use the vmi's filename on disk, changing extension to '.vms'.
+        u8* GetVmsResourceNameRaw();
+
+        u8* GetVmuFileNameRaw();
+        std::string GetVmuFileName();
+
+        FileMode GetFileMode();
+
+        // Size of the companion .VMS image in bytes.
+        u32 GetVmsFileSize();
+    private:
+        std::array<u8, Size> data;
     };
 }
