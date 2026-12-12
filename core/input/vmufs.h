@@ -329,22 +329,51 @@ public:
     };
 
     // https://vmudev.net/formats.html#formats_vmi
-    // TODO2: implement methods.
     class VMIInfo
     {
     public:
         static constexpr int Size = 0x6c; // 108
+        std::array<u8, Size> data;
 
+        static constexpr int ChecksumOffset = 0;
         static constexpr int ChecksumSize = 4;
+
+        static constexpr int DescriptionOffset = 4;
         static constexpr int DescriptionSize = 0x20;
+
+        static constexpr int CopyrightOffset = 0x24;
         static constexpr int CopyrightSize = 0x20;
+
+        static constexpr int CreationTimeOffset = 0x44;
         static constexpr int CreationTimeSize = 8;
+
+        static constexpr int VersionOffset = 0x4c;
+        static constexpr int FileNumberOffset = 0x4e;
+
+        static constexpr int VmsResourceNameOffset = 0x50;
         static constexpr int VmsResourceNameSize = 8;
+
+        static constexpr int VmuFileNameOffset = 0x58;
         static constexpr int VmuFileNameSize = 0xc;
 
-        u8* GetChecksum();
+        static constexpr int FileModeOffset = 0x64;
+        static constexpr int FileModeSize = 0x64;
+        // 2 bytes after FileMode are unused/undocumented
+
+        static constexpr int FileSizeOffset = 0x68;
+        static constexpr int FileSizeSize = 4;
+
+        static std::optional<VMIInfo> Load(std::string path);
+
+        u32 GetChecksum();
+        u8* GetRawDescription();
         std::string GetDescription();
+
+        u8* GetRawCopyright();
+        // Copyright string. Not stored in the vmu image. This is often just a description of the tool which generated the vmi file.
         std::string GetCopyright();
+
+        u8* GetRawCreationTime();
         BinaryDate GetCreationTime();
 
         u16 GetVersion();
@@ -352,16 +381,14 @@ public:
 
         // Filename of the companion .VMS in the same directory.
         // Note: we ignore this and just use the vmi's filename on disk, changing extension to '.vms'.
-        u8* GetVmsResourceNameRaw();
+        u8* GetRawVMSResourceName();
 
-        u8* GetVmuFileNameRaw();
-        std::string GetVmuFileName();
+        u8* GetRawVMUFileName();
+        std::string GetVMUFileName();
 
         FileMode GetFileMode();
 
         // Size of the companion .VMS image in bytes.
-        u32 GetVmsFileSize();
-    private:
-        std::array<u8, Size> data;
+        u32 GetVMSFileSize();
     };
 }

@@ -27,6 +27,7 @@
 #include "dreamlink/maplelink.h"
 #include "hw/maple/maple_devs.h"
 #include "oslib/oslib.h"
+#include "oslib/storage.h"
 #include "rend/texconv.h"
 #include "stdclass.h"
 #include "types.h"
@@ -42,6 +43,19 @@ namespace vmufs
     {
         data[0] = value & 0xff;
         data[1] = value >> 8 & 0xff;
+    }
+
+    u32 readUInt32LittleEndian(u8* data)
+    {
+        return data[0] | data[1] << 8 | data[2] << 16 | data[3] << 24;
+    }
+
+    void writeUInt32LittleEndian(u8* data, u32 value)
+    {
+        data[0] = value & 0xff;
+        data[1] = value >> 8 & 0xff;
+        data[2] = value >> 16 & 0xff;
+        data[3] = value >> 24 & 0xff;
     }
 
     // begin class VMSHeader
@@ -396,4 +410,61 @@ namespace vmufs
         return result;
     }
     // end class DirectoryTable
+
+    // begin class VMIInfo
+    std::optional<VMIInfo> VMIInfo::Load(std::string path)
+    {
+        hostfs::File* file = hostfs::storage().openFile(path, "rb");
+        if (file == nullptr || file->size() != Size)
+            return std::nullopt;
+
+        VMIInfo result;
+        if (file->read(result.data.data(), 1, result.data.size()) != result.data.size())
+            return std::nullopt;
+
+        return result;
+    }
+
+    u32 VMIInfo::GetChecksum() { return readUInt32LittleEndian(&data[ChecksumOffset]); }
+
+    u8* VMIInfo::GetRawDescription() { return &data[DescriptionOffset]; }
+    std::string VMIInfo::GetDescription()
+    {
+        u8* rawDescription = GetRawDescription();
+        int len = strnlen((const char*)rawDescription, DescriptionSize);
+        return std::string(rawDescription, &rawDescription[len]);
+    }
+
+    u8* VMIInfo::GetRawCopyright() { return &data[CopyrightOffset]; }
+    std::string VMIInfo::GetCopyright()
+    {
+        u8* rawDescription = GetRawCopyright();
+        int len = strnlen((const char*)rawDescription, CopyrightSize);
+        return std::string(rawDescription, &rawDescription[len]);
+    }
+
+    u8* VMIInfo::GetRawCreationTime() { return &data[CreationTimeOffset]; }
+    BinaryDate VMIInfo::GetCreationTime()
+    {
+        // Note: this is only fine because all the fields of BinaryDate are bytes (no endianness concern).
+        BinaryDate* datePtr = (BinaryDate*)GetRawCreationTime();
+        return *datePtr;
+    }
+
+    u16 VMIInfo::GetVersion() { return readUInt16LittleEndian(&data[VersionOffset]); }
+    u16 VMIInfo::GetFileNumber() { return readUInt16LittleEndian(&data[FileNumberOffset]); }
+
+    u8* VMIInfo::GetRawVMSResourceName() { return &data[VmsResourceNameOffset]; }
+
+    u8* VMIInfo::GetRawVMUFileName() { return &data[VmuFileNameOffset]; }
+    std::string VMIInfo::GetVMUFileName()
+    {
+        u8* rawDescription = GetRawVMUFileName();
+        int len = strnlen((const char*)rawDescription, VmuFileNameSize);
+        return std::string(rawDescription, &rawDescription[len]);
+    }
+
+    FileMode VMIInfo::GetFileMode() { return (FileMode)readUInt16LittleEndian(&data[FileModeOffset]); }
+    u32 VMIInfo::GetVMSFileSize() { return readUInt32LittleEndian(&data[FileSizeOffset]); }
+    // end class VMIInfo
 }
