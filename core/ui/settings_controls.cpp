@@ -1333,6 +1333,7 @@ void gui_settings_controls(std::array<bool, 4>& mapleDevicesChanges, std::array<
 				{
 					if (ImGui::Button(T("Edit Layout")))
 					{
+						gui_hide_settings();
 						vgamepad::startEditing();
 						gui_setState(GuiState::VJoyEdit);
 					}

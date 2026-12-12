@@ -203,6 +203,8 @@ private:
 	// Note: we don't want a translated label here, it should remain stable when locale changes.
 	const char* activeLabel = nullptr;
 	const char* nextFrameActiveLabel = nullptr;
+	const float tabWidth;
+	const float maxContentWidth;
 
 	void EndHelper()
 	{
@@ -211,12 +213,29 @@ private:
 	}
 
 public:
+	VerticalTabBar() = delete;
+
+	VerticalTabBar(float tabWidth, float maxContentWidth):
+		tabWidth(tabWidth),
+		maxContentWidth(maxContentWidth)
+	{}
+
+	float TabBarWidth() const
+	{
+		return uiScaled(tabWidth);
+	}
+
+	float MaxContentWidth() const
+	{
+		return uiScaled(maxContentWidth);
+	}
+
 	bool BeginTabBar(const char* id)
 	{
 		ImGui::PushID(id);
 		// Tab bar structure: tab list on left, active tab content on the right.
 		// The right child is added when we encounter it in BeginTab().
-		bool ret = ImGui::BeginChild("##verticalTabBar", ScaledVec2(155, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders);
+		bool ret = ImGui::BeginChild("##verticalTabBar", ImVec2(TabBarWidth(), 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders);
 		if (!ret)
 			EndHelper();
 
@@ -254,7 +273,17 @@ public:
 		if (isActiveTab) {
 			ImGui::EndChild(); // ##verticalTabBar
 			ImGui::SameLine();
-			ImGui::BeginChild(label, ImVec2(0, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling);
+			ImGui::BeginChild(label, ImVec2(0, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders,
+					ImGuiWindowFlags_DragScrolling);
+
+			// GetContentRegionAvail already subtracted the scrollbar width, but only when the scrollbar is visible.
+            // To keep content from shifting over, subtract the scrollbar width ourselves when scrollbar is hidden.
+			float availableWidth = ImGui::GetContentRegionAvail().x
+					- (ImGui::GetScrollMaxY() > 0.0f ? 0.0f : ImGui::GetStyle().ScrollbarSize);
+			float contentMargin = ImMax(availableWidth - MaxContentWidth(), 0.0f) / 2;
+			float contentWidth = availableWidth - (contentMargin * 2);
+			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + contentMargin);
+			ImGui::BeginChild("##contentContainer", ImVec2(contentWidth, 0), ImGuiChildFlags_AutoResizeY);
 		}
 
 		return isActiveTab;
@@ -262,6 +291,10 @@ public:
 
 	void EndTab()
 	{
+		// Calling the scroll funcs for each child allows drag scrolling to work in both the '##contentContainer' area and in the 'label' margins.
+		scrollWhenDraggingOnVoid();
+		windowDragScroll();
+		ImGui::EndChild(); // ##contentContainer
 		scrollWhenDraggingOnVoid();
 		windowDragScroll();
 		ImGui::EndChild(); // 'label' (active tab)
@@ -333,10 +366,8 @@ void gui_display_settings_header(ImVec2 normal_padding)
     		uiUserScaleUpdated = false;
     		mainui_reinit();
     	}
-    	if (game_started)
-    		gui_setState(GuiState::Commands);
-    	else
-    		gui_setState(GuiState::Main);
+
+		gui_hide_settings();
 
 		FinalizeMapleChanges();
        	SaveSettings();
@@ -365,15 +396,111 @@ void gui_display_settings_header(ImVec2 normal_padding)
 	ImGui::PopFont();
 }
 
+static const float settingsTabBarWidth = 155.0f;
+static const float settingsMaxContentWidth = 600.0f;
+static const float settingsMaxDialogWidth = 1350.0f;
+static VerticalTabBar settingsTabBar(settingsTabBarWidth, settingsMaxContentWidth);
+static bool settingsVisible = false;
+static constexpr const char *settingsPopupName = "###SettingsPopup";
+
+void gui_show_settings()
+{
+	settingsVisible = true;
+}
+
+void gui_hide_settings()
+{
+	if (settingsVisible) {
+		settingsVisible = false;
+		if (ImGui::IsPopupOpen(settingsPopupName)) {
+			ImGui::CloseCurrentPopup();
+		}
+	}
+}
+
+bool gui_is_settings_visible()
+{
+	return settingsVisible;
+}
+
+class SettingsDialog
+{
+public:
+	SettingsDialog(VerticalTabBar& settingsTabBar, float maxDialogWidth) :
+		minSettingsWidth(settingsTabBar.TabBarWidth() + ImGui::GetStyle().ItemSpacing.x + settingsTabBar.MaxContentWidth()),
+		maxSettingsWidth(uiScaled(maxDialogWidth))
+	{}
+
+	bool Begin()
+	{
+		// Floating window over the dimmed previous pane. The caller draws the previous pane first.
+		const float topBottomMargin = uiScaled(60.f); // Total margin, split evenly above and below
+		const float sideMargin = uiScaled(60.f);      // Total margin, split evenly left and right
+		const float areaWidth = ImGui::GetIO().DisplaySize.x - insetLeft - insetRight;
+		const float areaHeight = ImGui::GetIO().DisplaySize.y - insetTop - insetBottom;
+		const float windowPadding = ImGui::GetStyle().WindowPadding.x * 2;
+		const float minWindowWidth = minSettingsWidth + windowPadding;
+		const float maxWindowWidth = maxSettingsWidth + windowPadding;
+		const float windowHeight = areaHeight - topBottomMargin;
+		// Float only when the minimum width fits; otherwise fill the whole area
+		const bool floating = areaWidth >= minWindowWidth + sideMargin && windowHeight >= uiScaled(500.f);
+
+		ImVec2 windowSize;
+		float windowRounding = 0.0f;
+		if (floating)
+		{
+			// When floating, grow with the available width up to the maximum
+			const float windowWidth = std::min(areaWidth - sideMargin, maxWindowWidth);
+			windowSize = ImVec2(windowWidth, windowHeight);
+			windowRounding = ImGui::GetStyle().WindowRounding;
+		}
+		else
+		{
+			windowSize = ImVec2(areaWidth, areaHeight);
+		}
+
+		ImGui::SetNextWindowPos(ImVec2(insetLeft + areaWidth * 0.5f, insetTop + areaHeight * 0.5f),
+				ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+		ImGui::SetNextWindowSize(windowSize);
+
+		ImguiStyleVar _(ImGuiStyleVar_PopupRounding, windowRounding);
+		ImguiStyleVar titleAlign(ImGuiStyleVar_WindowTitleAlign, ImVec2(0.5f, 0.5f));
+
+		if (!ImGui::IsPopupOpen(ImGui::GetID(settingsPopupName), ImGuiPopupFlags_None))
+			ImGui::OpenPopup(ImGui::GetID(settingsPopupName));
+		ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, ImVec4(0.f, 0.f, 0.f, 0.5f));
+		ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
+		const std::string popupName = std::string(T("Settings")) + settingsPopupName;
+		popupVisible = ImGui::BeginPopupModal(popupName.c_str(), nullptr,
+				ImGuiWindowFlags_DragScrolling | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove
+				| ImGuiWindowFlags_NoCollapse);
+		ImGui::PopStyleColor(2);
+		if (!popupVisible)
+			return false;
+
+		return true;
+	}
+
+	~SettingsDialog()
+	{
+		if (popupVisible) {
+			ImGui::EndPopup();
+		}
+	}
+
+private:
+	const float minSettingsWidth;
+	const float maxSettingsWidth;
+	bool popupVisible = false;
+};
+
 void gui_display_settings()
 {
-	static VerticalTabBar settingsTabBar;
+	SettingsDialog settingsDialog(settingsTabBar, settingsMaxDialogWidth);
 
-	fullScreenWindow(false);
-	ImguiStyleVar _(ImGuiStyleVar_WindowRounding, 0);
+	if (!settingsDialog.Begin())
+		return;
 
-    ImGui::Begin(T("Settings"), nullptr, ImGuiWindowFlags_DragScrolling | ImGuiWindowFlags_NoResize
-			| ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse);
 	ImVec2 normal_padding = ImGui::GetStyle().FramePadding;
 
 	if (ImGui::GetContentRegionAvail().x >= uiScaled(650.f))
@@ -445,11 +572,10 @@ void gui_display_settings()
 			settingsTabBar.EndTab();
 		}
 		settingsTabBar.EndTabBar();
-    }
+	}
 	ImGui::PopStyleVar();
 
-    scrollWhenDraggingOnVoid();
-    windowDragScroll();
-    ImGui::End();
+	scrollWhenDraggingOnVoid();
+	windowDragScroll();
 }
 

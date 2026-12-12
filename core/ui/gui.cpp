@@ -643,7 +643,7 @@ static void gui_display_commands()
 		}
 		// Settings
 		if (IconButton(ICON_FA_GEAR, T("Settings"), ScaledVec2(buttonWidth, 50)).realize())
-			gui_setState(GuiState::Settings);
+			gui_show_settings();
 
 		// Exit
 		if (IconButton(ICON_FA_POWER_OFF, commandLineStart ?  T("Exit") : T("Close Game"), ScaledVec2(buttonWidth, 50)).realize())
@@ -928,7 +928,7 @@ static void gui_display_content()
 		ImGui::SameLine(ImGui::GetContentRegionMax().x - settingsBtn.width());
 #endif
 		if (settingsBtn.realize())
-			gui_setState(GuiState::Settings);
+			gui_show_settings();
     }
     else
     {
@@ -1375,9 +1375,6 @@ void gui_display_ui()
 
 	switch (gui_state)
 	{
-	case GuiState::Settings:
-		gui_display_settings();
-		break;
 	case GuiState::Commands:
 		gui_display_commands();
 		break;
@@ -1422,6 +1419,12 @@ void gui_display_ui()
 		die("Unknown UI state");
 		break;
 	}
+
+	if (gui_is_settings_visible()) {
+		// Show settings on top of current UI when visible
+		gui_display_settings();
+	}
+
 	error_popup();
     ImGui::Render();
 	gui_endFrame(gui_open);

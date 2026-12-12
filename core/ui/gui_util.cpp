@@ -294,36 +294,29 @@ float gui_RowHeight()
 	return uiScaled(40.0f);
 }
 
-float gui_RowMaxWidth()
-{
-	return uiScaled(400.0f);
-}
-
 float gui_SelectableWidth()
 {
 	// Preconditions:
-	// - Should be called at the start of the row, otherwise indentation can't be detected accurately
 	// - Should not be called in a container which decides its width based on width of its children (e.g. popup)
 	//   (This check doesn't catch all such situations but works as a starting point)
-	verify((ImGui::GetCurrentWindowRead()->Flags & ImGuiWindowFlags_AlwaysAutoResize) == 0);
+	verify(
+		(ImGui::GetCurrentWindowRead()->Flags & ImGuiWindowFlags_AlwaysAutoResize) == 0
+		|| (ImGui::GetCurrentWindowRead()->ChildFlags & ImGuiChildFlags_AutoResizeX) == 0);
 
 	// Calculate a width such that values and tooltips are aligned even for indented rows.
-	//    ┌─────────────────────────────────────────────────┐
-	//    │ ┌────────────────────────┐ ┌───┐                │
-	//    │ │ name             value │ │ i │                │
-	//    │ └────────────────────────┘ └───┘                │
-	//    │    ┌─────────────────────┐ ┌───┐                │
-	//    │    │ name          value │ │ i │                │
-	//    │    └─────────────────────┘ └───┘                │
-	//    └─────────────────────────────────────────────────┘
-	//    ▲                          ▲     ▲                ▲
-	//    │                          │     │                │
-	// startX            selectableEndX   rowEndX         endX
-	float startX = ImGui::GetWindowPos().x + ImGui::GetCursorStartPos().x;
+	//    ┌──────────────────────────────────┐
+	//    │ ┌────────────────────────┐ ┌───┐ │
+	//    │ │ name             value │ │ i │ │
+	//    │ └────────────────────────┘ └───┘ │
+	//    │    ┌─────────────────────┐ ┌───┐ │
+	//    │    │ name          value │ │ i │ │
+	//    │    └─────────────────────┘ └───┘ │
+	//    └──────────────────────────────────┘
+	//                               ▲       ▲
+	//                               │       │
+	//                   selectableEndX     endX
 	float endX = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
-
-	float rowEndX = startX + ImMin(endX - startX, gui_RowMaxWidth());
-	float selectableEndX = rowEndX - gui_RowHeight() - ImGui::GetStyle().ItemSpacing.x;
+	float selectableEndX = endX - gui_RowHeight() - ImGui::GetStyle().ItemSpacing.x;
 	float selectableWidth = selectableEndX - ImGui::GetCursorScreenPos().x;
 	return selectableWidth;
 }
@@ -359,7 +352,7 @@ void renderRowTooltip(const char* help, float rowHeight)
 
 		float tooltipWrapPos = ImMin(
 			ImGui::GetMainViewport()->Size.x,
-			gui_RowMaxWidth() - gui_RowHeight() - ImGui::GetStyle().ItemSpacing.x
+			uiScaled(400.0f) - gui_RowHeight() - ImGui::GetStyle().ItemSpacing.x
 		);
 		ImGui::PushTextWrapPos(tooltipWrapPos);
 		ImGui::TextWrapped("%s", help); // Render 'help'
@@ -446,13 +439,13 @@ bool OptionArrowButtons(const char *name, config::Option<int>& option, int min, 
 	ImGui::TextUnformatted(name); // Render 'name'
 
 	float buttonsAndSpacingWidth =
-		ImGui::GetStyle().ItemSpacing.x * 4 // 4 spacings: _value_[<]_[>]_
+		ImGui::GetStyle().ItemSpacing.x * 3 // 3 spacings: value_[<]_[>]_
 		+ ImGui::GetFrameHeight() * 2; // 2 frames: [<] [>]
 
 	// 'value' uses slightly larger font size than other items in 'selectable'
 	ImGui::PushFont(settingsValueFont, uiLargeFontSize());
 	std::string valueText = strprintf(format, option.get());
-	float helpOffset = gui_SelectableWidth() + ImGui::GetStyle().ItemSpacing.x * 2; // 2 spacings: _|_tooltip
+	float helpOffset = gui_SelectableWidth() + ImGui::GetStyle().ItemSpacing.x;
 	float valueOffset = helpOffset - ImGui::CalcTextSize(valueText.c_str()).x - buttonsAndSpacingWidth;
 	ImGui::SameLine(valueOffset);
 	ImGui::AlignTextToFramePadding();
@@ -724,7 +717,7 @@ static void renderHeaderAddRefresh(const char* name, const char* help, bool enab
 
 	if (help != nullptr)
 	{
-		ImGui::SameLine(selectableWidth + ImGui::GetStyle().ItemSpacing.x * 2);
+		ImGui::SameLine(selectableWidth + ImGui::GetStyle().ItemSpacing.x);
 		renderRowTooltip(help, ImGui::GetFrameHeight());
 	}
 }
@@ -757,7 +750,8 @@ void FolderList::HeaderImportExport(const char* name, const char* help, bool use
 		const char* labelExport = i18n::translateCtx("action", "Export");
 		float buttonsWidth = ImGui::CalcTextSize(labelImport).x
 			+ ImGui::CalcTextSize(labelExport).x
-			+ ImGui::GetStyle().FramePadding.x * 4;
+			+ ImGui::GetStyle().FramePadding.x * 4
+			+ ImGui::GetStyle().ItemSpacing.x;
 
 		ImGui::SameLine(selectableWidth - buttonsWidth);
 		outImport = ImGui::Button(labelImport);
@@ -769,7 +763,7 @@ void FolderList::HeaderImportExport(const char* name, const char* help, bool use
 
 	if (help != nullptr)
 	{
-		ImGui::SameLine(selectableWidth + ImGui::GetStyle().ItemSpacing.x * 2);
+		ImGui::SameLine(selectableWidth + ImGui::GetStyle().ItemSpacing.x);
 		renderRowTooltip(help, ImGui::GetFrameHeight());
 	}
 }
@@ -787,7 +781,7 @@ void FolderList::Header(const char* name, const char* help)
 
 	if (help != nullptr)
 	{
-		ImGui::SameLine(selectableWidth + ImGui::GetStyle().ItemSpacing.x * 2);
+		ImGui::SameLine(selectableWidth + ImGui::GetStyle().ItemSpacing.x);
 		renderRowTooltip(help, ImGui::GetFrameHeight());
 	}
 }
@@ -828,7 +822,8 @@ static void renderFolderListEntry(const char* path, bool* outDelete)
 
 	float buttonHeight = ImGui::GetFrameHeight();
 	ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
-	std::string pathEllipsis = middleEllipsis(std::string(path), selectableWidth - buttonsWidth - groupPaddingH);
+	std::string pathEllipsis = middleEllipsis(std::string(path),
+			selectableWidth - buttonsWidth - groupPaddingH * 2 - ImGui::GetStyle().ItemSpacing.x);
 
 	float pathTextWidth = ImGui::CalcTextSize(pathEllipsis.c_str()).x;
 	ImVec2 beforePathPos = ImGui::GetCursorScreenPos();
@@ -841,6 +836,11 @@ static void renderFolderListEntry(const char* path, bool* outDelete)
 	ImGui::AlignTextToFramePadding();
 	ImGui::TextUnformatted(pathEllipsis.c_str());
 	ImGui::PopFont();
+
+	// Stretch the entry to the full row width, pushing the buttons to the right
+	ImGui::SameLine();
+	ImGui::Dummy(ImVec2(ImMax(0.f, selectableWidth - groupPaddingH * 2 - pathTextWidth
+			- ImGui::GetStyle().ItemSpacing.x - buttonsWidth), 0));
 
 	if (os_OpenFolderSupported)
 	{
@@ -1188,7 +1188,8 @@ void ImguiVmuTexture::displayVmus(const ImVec2& pos)
 {
 	const ScaledVec2 size(VMU_WIDTH, VMU_HEIGHT);
 	const float padding = uiScaled(VMU_PADDING);
-	ImDrawList *dl = ImGui::GetForegroundDrawList();
+	ImDrawList *dl = ImGui::GetWindowDrawList();
+	dl->PushClipRect(ImVec2(0, 0), ImGui::GetIO().DisplaySize, false);
 	ImVec2 cpos(pos + ScaledVec2(2.f, 0));	// 96 pixels wide + 2 * 2 -> 100
 	for (int i = 0; i < 8; i++)
 	{
@@ -1202,6 +1203,7 @@ void ImguiVmuTexture::displayVmus(const ImVec2& pos)
 		dl->AddImage(texid, cpos, pos_b, ImVec2(0, 1), ImVec2(1, 0), 0x80ffffff);
 		cpos.y += size.y + padding;
 	}
+	dl->PopClipRect();
 }
 
 ImTextureID ImguiVmsFileTexture::getId()

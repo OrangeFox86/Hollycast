@@ -67,7 +67,6 @@ enum class GuiState {
 	Closed,
 	Commands,
 	Pause,
-	Settings,
 	Main,
 	Onboarding,
 	VJoyEdit,
