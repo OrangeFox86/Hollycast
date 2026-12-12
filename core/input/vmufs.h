@@ -252,7 +252,6 @@ public:
         // Gets the custom color if this VMU is using one.
         // Note: this is meant to interop well with ImU32 from ImGui
         std::optional<u32> GetCustomColor();
-        void SetCustomColor(std::optional<u32> color);
     private:
         // Get a pointer to the magic number which identifies the root block.
         u8* GetMagic();
