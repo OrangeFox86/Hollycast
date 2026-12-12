@@ -999,6 +999,111 @@ static void gamepadSettingsPopup(const std::shared_ptr<GamepadDevice>& gamepad)
 	}
 }
 
+static bool stringEndsWith(std::string_view str, std::string_view suffix)
+{
+	if (suffix.size() > str.size())
+		return false;
+
+	return std::equal(
+		suffix.rbegin(), suffix.rend(),
+		str.rbegin(),
+		[](u8 a, u8 b) {
+			return std::tolower(a) == std::tolower(b);
+		}
+	);
+}
+
+class VmsListPopup
+{
+	std::string basePath;
+	std::vector<std::string> allFileNames;
+	std::string errorMessage;
+
+public:
+	void Close()
+	{
+		ImGui::CloseCurrentPopup();
+		allFileNames.clear();
+		errorMessage = "";
+	}
+
+	void Open()
+	{
+		basePath = get_writable_data_path("");
+		hostfs::DirectoryTree tree(basePath);
+		try
+		{
+			for (hostfs::FileInfo item : tree)
+			{
+				if (stringEndsWith(item.name, ".vmi"))
+					allFileNames.push_back(item.name);
+			}
+		}
+		catch (const hostfs::StorageException& e)
+		{
+			errorMessage = e.what();
+		}
+
+		ImGui::OpenPopup(T("Import"));
+	}
+
+	void Render()
+	{
+		ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+		ImGui::SetNextWindowSize(min(ImGui::GetIO().DisplaySize, ScaledVec2(450.f, 300.f)), ImGuiCond_Appearing);
+
+		if (!ImGui::BeginPopupModal(T("Import")))
+			return;
+
+		ImGui::PushFont(settingsTitleFont, 0.0f);
+		if (ImGui::Button(T("Done")))
+			Close();
+
+		ImGui::TextUnformatted(T("Importing from"));
+		ImGui::SameLine();
+
+		// TODO2: let's put a refresh button on the entry itself, no need to explain this is where we are importing from
+		if (ImGui::Button(ICON_FA_ARROWS_ROTATE))
+		{
+			// TODO2: rescan
+		}
+
+		ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
+		ImGui::SetItemTooltip("%s", T("Rescan Content"));
+		ImGui::PopFont();
+
+		FolderList::Entry(basePath.c_str());
+
+		if (!errorMessage.empty())
+		{
+			ImGui::TextUnformatted(errorMessage.c_str());
+			ImGui::PopFont();
+			ImGui::EndPopup();
+			return;
+		}
+
+		if (allFileNames.empty())
+		{
+			ImGui::TextUnformatted(T("No VMI files were found"));
+			ImGui::PopFont();
+			ImGui::EndPopup();
+			return;
+		}
+
+		if (!ImGui::BeginTable("vmiFiles", 1))
+			return;
+
+		for (auto& name : allFileNames)
+		{
+			ImGui::TableNextColumn();
+			ImGui::TextUnformatted(name.c_str());
+		}
+		ImGui::EndTable();
+		ImGui::PopFont();
+		ImGui::EndPopup();
+	}
+};
+
 class VmuManagerPopup
 {
 private:
@@ -1075,7 +1180,15 @@ private:
 		// For now it just gives information about the current VMU file
 		ImGui::PushFont(settingsTitleFont, 0.0f);
 		close = ImGui::Button(T("Done"));
+		ImGui::PopFont();
 
+		static VmsListPopup vmsListPopup;
+		if (ImGui::Button(T("Import")))
+			vmsListPopup.Open();
+
+		vmsListPopup.Render();
+
+		ImGui::PushFont(settingsTitleFont, 0.0f);
 		std::string description = fileSystem.Description();
 		std::string shrunkDescription = middleEllipsis(description, ImGui::GetContentRegionAvail().x);
 		ImGui::TextUnformatted(shrunkDescription.c_str());
