@@ -85,6 +85,9 @@ cmake --list-presets
 # Run CMake configure. Rerunning this is usually only necessary when certain files like CMakeLists.txt change.
 cmake --preset <PRESET>
 
+# Run CMake configure on macOS (optionally doing your work in the resulting xcode project)
+./shell/apple/generate_xcode_project.command
+
 # Run the build. Using the same preset name as for the configure will generally work.
 cmake --build --preset <PRESET>
 ```
