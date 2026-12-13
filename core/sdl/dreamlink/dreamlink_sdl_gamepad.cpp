@@ -71,14 +71,13 @@ void DreamLinkSDLGamepad::close()
 		dreamlink.reset();
 
 		if (!gui_is_open()) {
+			char buffer[128];
+			snprintf(buffer, sizeof(buffer), i18n::T("%s was disconnected"), name);
+			os_notify(buffer, 6000);
+
 			if (!settings.network.online) {
 				// Make sure settings are open in case disconnection happened mid-game
 				gui_open_settings();
-			} else {
-				// While connected online, just pop up a toast
-				char buffer[128];
-				snprintf(buffer, sizeof(buffer), i18n::T("%s was disconnected"), name);
-				os_notify(buffer, 6000);
 			}
 		}
 	}

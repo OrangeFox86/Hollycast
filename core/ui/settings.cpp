@@ -397,7 +397,7 @@ void gui_display_settings_header(ImVec2 normal_padding)
 }
 
 static const float settingsTabBarWidth = 155.0f;
-static const float settingsMaxContentWidth = 600.0f;
+static const float settingsMaxContentWidth = 610.0f;
 static const float settingsMaxDialogWidth = 1350.0f;
 static VerticalTabBar settingsTabBar(settingsTabBarWidth, settingsMaxContentWidth);
 static bool settingsVisible = false;
