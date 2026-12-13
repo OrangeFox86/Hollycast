@@ -1373,13 +1373,15 @@ void gui_display_ui()
 	error_msg_shown = false;
 	bool gui_open = gui_is_open();
 
+	// Always draw toast notifications over the current UI
+	toast.draw();
+
 	switch (gui_state)
 	{
 	case GuiState::Commands:
 		gui_display_commands();
 		break;
 	case GuiState::Pause:
-		toast.draw();
 		drawPauseIcon();
 		break;
 	case GuiState::Main:
