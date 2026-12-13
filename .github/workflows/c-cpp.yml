@@ -87,6 +87,12 @@ jobs:
           fetch-depth: 0
           submodules: recursive
 
+      - name: Get git version
+        run: |
+          version=`git describe --tags --always | cut -d- -f1,2`
+          echo "FLYCAST_VERSION=$version" >> $GITHUB_ENV
+        shell: bash
+
       - name: Compile universal dependencies (macOS)
         run: |
           # Homebrew no longer installs a formula from a file path: the formulae go into a local tap.
@@ -158,23 +164,39 @@ jobs:
           strip artifact/bin/Hollycast
           shell/linux/make-appimage.sh . artifact/bin appimage
           ARCH=$(uname -m)
-          mv Hollycast-${ARCH}.AppImage artifact/bin
+          mv Hollycast-${ARCH}.AppImage artifact/bin/Hollycast-${FLYCAST_VERSION}-${ARCH}.AppImage
           rm artifact/bin/Hollycast
+          if [ "$GITHUB_EVENT_NAME" = 'push' ]; then
+            mkdir -p latest
+            branchName=`echo ${GITHUB_REF_NAME} | tr / -`
+            echo ${GITHUB_REF#refs/}-$GITHUB_SHA/Hollycast-${FLYCAST_VERSION}-${ARCH}.AppImage > "latest/latest-${branchName}-${ARCH}"
+          fi
         if: matrix.config.name == 'x86_64-pc-linux-gnu' || matrix.config.name == 'arm64-pc-linux-gnu'
 
       - name: Package app (macos)
         run: |
           cd artifact/bin
           codesign --verify --deep --strict --all-architectures --verbose=4 Hollycast.app
-          zip -rm Hollycast.app.zip Hollycast.app
-          cp Hollycast.app.zip "../../${{ matrix.config.packagePath }}"
+          zip -rm Hollycast-${FLYCAST_VERSION}.app.zip Hollycast.app
+          cp Hollycast-${FLYCAST_VERSION}.app.zip "../../${{ matrix.config.packagePath }}"
+          if [ "$GITHUB_EVENT_NAME" = 'push' ]; then
+            cd ../..
+            mkdir -p latest
+            branchName=`echo ${GITHUB_REF_NAME} | tr / -`
+            echo ${GITHUB_REF#refs/}-$GITHUB_SHA/Hollycast-${FLYCAST_VERSION}.app.zip > "latest/latest-${branchName}"
+          fi
         if: matrix.config.name == 'apple-darwin'
 
       - name: Package app (windows)
         run: |
-          powershell Compress-Archive artifact/bin/Hollycast.exe artifact/bin/Hollycast.zip
+          powershell Compress-Archive artifact/bin/Hollycast.exe artifact/bin/Hollycast-${FLYCAST_VERSION}.zip
           rm artifact/bin/Hollycast.exe
-          cp artifact/bin/Hollycast.zip "${{ matrix.config.packagePath }}"
+          cp artifact/bin/Hollycast-${FLYCAST_VERSION}.zip "${{ matrix.config.packagePath }}"
+          if [ "$GITHUB_EVENT_NAME" = 'push' ]; then
+            mkdir -p latest
+            branchName=`echo ${GITHUB_REF_NAME} | tr / -`
+            echo ${GITHUB_REF#refs/}-$GITHUB_SHA/Hollycast-${FLYCAST_VERSION}.zip > "latest/latest-${branchName}"
+          fi
         if: matrix.config.name == 'x86_64-w64-mingw32'
 
       - uses: actions/upload-artifact@v7
