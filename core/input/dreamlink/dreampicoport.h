@@ -42,7 +42,7 @@ public:
     {
         //! The bus index of the hardware connection which will differ from the software bus
         int hardware_bus = 0;
-        //! true iff only a single devices was found when enumerating devices
+        //! true iff only a single device was found when enumerating devices
         bool is_single_device = true;
         //! The located serial number of this device or empty string if could not be found
         std::string serial_number;

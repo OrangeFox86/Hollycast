@@ -632,7 +632,7 @@ static std::optional<AndroidDreamPicoPort::ExtendedHardwareInfo> parse_hw_info(
 
 		// Determine if there are any other devices with this serial
 		if (
-			get_serial_count(
+			(preferredHardwareBus > 0) || get_serial_count(
 				env,
 				id,
 				hwInfo.base_info.serial_number,
