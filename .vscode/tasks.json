@@ -47,9 +47,7 @@
                 "isDefault": false
             },
             "problemMatcher": [],
-            "dependsOn": [
-                "CMake: configure"
-            ],
+            "dependsOn": [],
             "hide": true
         },
         {
@@ -89,9 +87,7 @@
                 "isDefault": false
             },
             "problemMatcher": [],
-            "dependsOn": [
-                "CMake: configure (Debug)"
-            ],
+            "dependsOn": [],
             "hide": true
         },
         {
@@ -131,9 +127,7 @@
                 "isDefault": false
             },
             "problemMatcher": [],
-            "dependsOn": [
-                "CMake: configure unit tests (Debug)"
-            ],
+            "dependsOn": [],
             "hide": true
         },
         {
