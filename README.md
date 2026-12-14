@@ -1,3 +1,4 @@
+<!-- Portions Copyright 2026 The Hollycast Authors -->
 # Hollycast
 
 ![Hollycast](banner.png)
@@ -91,6 +92,8 @@ cmake --preset <PRESET>
 # Run the build. Using the same preset name as for the configure will generally work.
 cmake --build --preset <PRESET>
 ```
+
+In VS Code, you can generally use "Run Build Task" (ctrl+shift+B) or "Start Debugging" (F5) in order to build and debug.
 
 ### Build Instructions for Android
 
