@@ -786,8 +786,18 @@ void FolderList::Header(const char* name, const char* help)
 	}
 }
 
-static void renderFolderListEntry(const char* path, bool* outDelete)
+struct FolderListAction
 {
+	const char* label;
+	const char* tooltip;
+	// 'true' after rendering, if the action should be performed (associated button was clicked).
+	bool outAction;
+};
+
+static void renderFolderListEntry(const char* path, FolderListAction* actionOpt)
+{
+	assert(actionOpt == nullptr
+		|| (actionOpt->label != nullptr && actionOpt->tooltip != nullptr));
 	float selectableWidth = gui_SelectableWidth();
 
 	// A splitter allows us to draw the group widgets and get the overall size,
@@ -813,9 +823,9 @@ static void renderFolderListEntry(const char* path, bool* outDelete)
 			+ ImGui::GetStyle().FramePadding.x * 2
 			+ ImGui::GetStyle().ItemSpacing.x;
 	}
-	if (outDelete != nullptr)
+	if (actionOpt != nullptr)
 	{
-		buttonsWidth += ImGui::CalcTextSize(ICON_FA_TRASH_CAN).x
+		buttonsWidth += ImGui::CalcTextSize(actionOpt->label).x
 			+ ImGui::GetStyle().FramePadding.x * 2
 			+ ImGui::GetStyle().ItemSpacing.x;
 	}
@@ -854,12 +864,12 @@ static void renderFolderListEntry(const char* path, bool* outDelete)
 		ImGui::PopFont();
 	}
 
-	if (outDelete != nullptr)
+	if (actionOpt != nullptr)
 	{
 		ImGui::SameLine();
-		*outDelete = ImGui::Button(ICON_FA_TRASH_CAN);
+		actionOpt->outAction = ImGui::Button(actionOpt->label);
 		ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
-		ImGui::SetItemTooltip("%s", T("Remove"));
+		ImGui::SetItemTooltip("%s", actionOpt->tooltip);
 		ImGui::PopFont();
 	}
 
@@ -887,9 +897,28 @@ static void renderFolderListEntry(const char* path, bool* outDelete)
 	ImGui::PopFont();
 }
 
-void FolderList::Entry(const char* path, bool& outDelete)
+void FolderList::EntryDelete(const char* path, bool& outDelete)
 {
-	renderFolderListEntry(path, &outDelete);
+	FolderListAction action
+	{
+		ICON_FA_TRASH_CAN,
+		T("Remove"),
+		false,
+	};
+	renderFolderListEntry(path, &action);
+	outDelete = action.outAction;
+}
+
+void FolderList::EntryRefresh(const char* path, bool& outRefresh)
+{
+	FolderListAction action
+	{
+		ICON_FA_ARROWS_ROTATE,
+		T("Rescan Content"),
+		false,
+	};
+	renderFolderListEntry(path, &action);
+	outRefresh = action.outAction;
 }
 
 void FolderList::Entry(const char* path)

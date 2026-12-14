@@ -1059,20 +1059,12 @@ public:
 		if (ImGui::Button(T("Done")))
 			Close();
 
-		ImGui::TextUnformatted(T("Importing from"));
-		ImGui::SameLine();
-
-		// TODO2: let's put a refresh button on the entry itself, no need to explain this is where we are importing from
-		if (ImGui::Button(ICON_FA_ARROWS_ROTATE))
+		bool refresh;
+		FolderList::EntryRefresh(basePath.c_str(), refresh);
+		if (refresh)
 		{
-			// TODO2: rescan
+			// TODO2: implement
 		}
-
-		ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
-		ImGui::SetItemTooltip("%s", T("Rescan Content"));
-		ImGui::PopFont();
-
-		FolderList::Entry(basePath.c_str());
 
 		if (!errorMessage.empty())
 		{

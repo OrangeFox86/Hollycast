@@ -107,7 +107,8 @@ public:
 	static void HeaderImportExport(const char* name, const char* help, bool useSafFilePicker, bool& outImport, bool& outExport);
 	static void Header(const char* name, const char* help);
 	static void Entry(const char* path);
-	static void Entry(const char* path, bool& outDelete);
+	static void EntryDelete(const char* path, bool& outDelete);
+	static void EntryRefresh(const char* path, bool& outRefresh);
 	static void End();
 };
 
