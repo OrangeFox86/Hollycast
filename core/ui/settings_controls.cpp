@@ -1013,38 +1013,103 @@ static bool stringEndsWith(std::string_view str, std::string_view suffix)
 	);
 }
 
-class VmsListPopup
+// Node in a directory tree specialized for the purpose of displaying vms+vmi files.
+class VMSFolderNode
 {
-	std::string basePath;
-	std::vector<std::string> allFileNames;
+public:
+	std::string name;
+	std::vector<VMSFolderNode> subdirectories;
+	std::vector<std::string> vmis;
+};
+
+class VMSListPopup
+{
+	std::string baseDirectoryPath;
+	std::optional<VMSFolderNode> baseDirectoryNode;
 	std::string errorMessage;
+
+	// Returns nullopt if no vms's exist under the subtree. Can also throw.
+	static std::optional<VMSFolderNode> BuildDirectoryNode(const std::string& path, const std::string& name)
+	{
+		VMSFolderNode result;
+		result.name = name;
+		for (const auto& fileInfo : hostfs::storage().listContent(path))
+		{
+			if (fileInfo.isDirectory)
+			{
+				// Symlink cycles within the folder hierachy are not handled.
+				// It is assumed cycles will virtually never be present in practice.
+				auto childResult = BuildDirectoryNode(fileInfo.path, fileInfo.name);
+				if (childResult.has_value())
+					result.subdirectories.push_back(std::move(*childResult));
+
+				continue;
+			}
+
+			if (stringEndsWith(fileInfo.path, ".vmi"))
+			{
+				result.vmis.push_back(fileInfo.name);
+			}
+		}
+
+		if (result.subdirectories.empty() && result.vmis.empty())
+			return std::nullopt;
+
+		return result;
+	}
+
+	static std::optional<VMSFolderNode> BuildDirectoryTree(std::string basePath, std::string& outError)
+	{
+		std::string baseName;
+		size_t slash = get_last_slash_pos(basePath);
+		if (slash != std::string::npos && slash < basePath.size() - 1)
+			baseName = basePath.substr(slash + 1);
+		else
+			baseName = basePath;
+
+		try
+		{
+			if (auto root = BuildDirectoryNode(basePath, baseName); root.has_value())
+			{
+				outError = "";
+				return root;
+			}
+		}
+		catch (const hostfs::StorageException& ex)
+		{
+			outError = ex.what();
+			return std::nullopt;
+		}
+	}
 
 public:
 	void Close()
 	{
 		ImGui::CloseCurrentPopup();
-		allFileNames.clear();
+		baseDirectoryPath = "";
+		baseDirectoryNode = {};
 		errorMessage = "";
 	}
 
 	void Open()
 	{
-		basePath = get_writable_data_path("");
-		hostfs::DirectoryTree tree(basePath);
-		try
+		baseDirectoryPath = get_writable_data_path("");
+		baseDirectoryNode = BuildDirectoryTree(baseDirectoryPath, errorMessage);
+		ImGui::OpenPopup(T("Import"));
+	}
+
+	void RenderNode(VMSFolderNode& node)
+	{
+		for (auto& childNode : node.subdirectories)
 		{
-			for (hostfs::FileInfo item : tree)
-			{
-				if (stringEndsWith(item.name, ".vmi"))
-					allFileNames.push_back(item.name);
-			}
-		}
-		catch (const hostfs::StorageException& e)
-		{
-			errorMessage = e.what();
+			RenderNode(childNode);
 		}
 
-		ImGui::OpenPopup(T("Import"));
+		for (auto& name : node.vmis)
+		{
+			ImGui::TableNextColumn();
+			ImGui::TextUnformatted(name.c_str());
+		}
 	}
 
 	void Render()
@@ -1060,7 +1125,7 @@ public:
 			Close();
 
 		bool refresh;
-		FolderList::EntryRefresh(basePath.c_str(), refresh);
+		FolderList::EntryRefresh(baseDirectoryPath.c_str(), refresh);
 		if (refresh)
 		{
 			// TODO2: implement
@@ -1074,7 +1139,7 @@ public:
 			return;
 		}
 
-		if (allFileNames.empty())
+		if (!baseDirectoryNode.has_value())
 		{
 			ImGui::TextUnformatted(T("No VMI files were found"));
 			ImGui::PopFont();
@@ -1083,13 +1148,11 @@ public:
 		}
 
 		if (!ImGui::BeginTable("vmiFiles", 1))
+			// TODO2: this path forgets to pop/end some things
 			return;
 
-		for (auto& name : allFileNames)
-		{
-			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(name.c_str());
-		}
+		RenderNode(*baseDirectoryNode);
+
 		ImGui::EndTable();
 		ImGui::PopFont();
 		ImGui::EndPopup();
@@ -1174,7 +1237,7 @@ private:
 		close = ImGui::Button(T("Done"));
 		ImGui::PopFont();
 
-		static VmsListPopup vmsListPopup;
+		static VMSListPopup vmsListPopup;
 		if (ImGui::Button(T("Import")))
 			vmsListPopup.Open();
 
