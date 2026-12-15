@@ -1066,10 +1066,10 @@ class VMSListPopup
 	{
 		std::filesystem::path fsPath(basePath);
 		// has_filename check handles the case where basePath has a trailing slash
-		std::string baseName = fsPath.has_filename() ? fsPath.filename() : fsPath.parent_path().filename();
+		std::filesystem::path fsName = fsPath.has_filename() ? fsPath.filename() : fsPath.parent_path().filename();
 		try
 		{
-			if (auto root = BuildDirectoryNode(basePath, baseName); root.has_value())
+			if (auto root = BuildDirectoryNode(basePath, fsName.string()); root.has_value())
 			{
 				outError = "";
 				return root;
