@@ -29,6 +29,7 @@
 #include "vgamepad.h"
 #include "oslib/storage.h"
 #include "gui_font.h"
+#include <filesystem>
 
 static float calcComboWidth(const char *labels[], size_t size)
 {
@@ -1017,6 +1018,7 @@ static bool stringEndsWith(std::string_view str, std::string_view suffix)
 class VMSFolderNode
 {
 public:
+	std::string path;
 	std::string name;
 	std::vector<VMSFolderNode> subdirectories;
 	std::vector<std::string> vmis;
@@ -1032,7 +1034,9 @@ class VMSListPopup
 	static std::optional<VMSFolderNode> BuildDirectoryNode(const std::string& path, const std::string& name)
 	{
 		VMSFolderNode result;
+		result.path = path;
 		result.name = name;
+
 		for (const auto& fileInfo : hostfs::storage().listContent(path))
 		{
 			if (fileInfo.isDirectory)
@@ -1060,13 +1064,9 @@ class VMSListPopup
 
 	static std::optional<VMSFolderNode> BuildDirectoryTree(std::string basePath, std::string& outError)
 	{
-		std::string baseName;
-		size_t slash = get_last_slash_pos(basePath);
-		if (slash != std::string::npos && slash < basePath.size() - 1)
-			baseName = basePath.substr(slash + 1);
-		else
-			baseName = basePath;
-
+		std::filesystem::path fsPath(basePath);
+		// has_filename check handles the case where basePath has a trailing slash
+		std::string baseName = fsPath.has_filename() ? fsPath.filename() : fsPath.parent_path().filename();
 		try
 		{
 			if (auto root = BuildDirectoryNode(basePath, baseName); root.has_value())
@@ -1100,6 +1100,10 @@ public:
 
 	void RenderNode(VMSFolderNode& node)
 	{
+		ImguiID id(node.path);
+		if (!ImGui::TreeNode(node.name.c_str()))
+			return;
+
 		for (auto& childNode : node.subdirectories)
 		{
 			RenderNode(childNode);
@@ -1110,6 +1114,8 @@ public:
 			ImGui::TableNextColumn();
 			ImGui::TextUnformatted(name.c_str());
 		}
+
+		ImGui::TreePop();
 	}
 
 	void Render()
@@ -1147,13 +1153,10 @@ public:
 			return;
 		}
 
-		if (!ImGui::BeginTable("vmiFiles", 1))
-			// TODO2: this path forgets to pop/end some things
-			return;
-
+		// Root folder starts in the open state
+		ImGui::SetNextItemOpen(true, ImGuiCond_Once);
 		RenderNode(*baseDirectoryNode);
 
-		ImGui::EndTable();
 		ImGui::PopFont();
 		ImGui::EndPopup();
 	}
