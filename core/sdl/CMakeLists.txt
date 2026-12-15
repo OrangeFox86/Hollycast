@@ -8,6 +8,8 @@ target_sources(${PROJECT_NAME} PRIVATE
         sdl_mappingparser.h)
 
 if (USE_DREAMLINK_DEVICES)
-    file(GLOB DREAMLINK_SRC "${CMAKE_CURRENT_SOURCE_DIR}/dreamlink/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/dreamlink/*.h")
+    file(GLOB DREAMLINK_SRC CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/dreamlink/*.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/dreamlink/*.h")
     target_sources(${PROJECT_NAME} PRIVATE ${DREAMLINK_SRC})
 endif()
