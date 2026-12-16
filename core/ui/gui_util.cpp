@@ -1,5 +1,6 @@
 /*
 	Copyright 2019 flyinghead
+	Portions Copyright 2026 The Hollycast Authors
 
 	This file is part of reicast.
 
@@ -36,6 +37,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <future>
 #include <string>
@@ -1403,6 +1405,56 @@ void endFrame()
 	EndGroup();
 	PopClipRect();
 	EndGroup();
+}
+
+bool VariableHeightButton(const char *label, float width, float minHeight)
+{
+    if (minHeight < 0.f)
+        minHeight = uiScaled(30);
+
+    // Calculate the height required for the text, considering word wrapping and padding
+    const ImGuiStyle &style = ImGui::GetStyle();
+    const float wrapWidth = std::max(1.f, width - style.FramePadding.x * 2);
+    const float textHeight = ImGui::CalcTextSize(label, nullptr, false, wrapWidth).y;
+    const float height = std::max(minHeight, textHeight + style.FramePadding.y * 2);
+
+    // Draw the button without a label, using a hidden ID to avoid conflicts with other buttons with the same label
+    ImGui::PushID(label);
+    const bool clicked = ImGui::Button("##btn", ImVec2(width, height));
+    ImGui::PopID();
+
+    // Cache current UI state
+    const ImVec2 min = ImGui::GetItemRectMin();
+    const ImVec2 max = ImGui::GetItemRectMax();
+    ImFont *font = ImGui::GetFont();
+    const float fontSize = ImGui::GetFontSize();
+    const char *end = label + std::strlen(label);
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const ImU32 col = ImGui::GetColorU32(ImGuiCol_Text);
+
+    // Draw the label text centered within the button's rectangle, handling word wrapping and multiline text
+    dl->PushClipRect(min, max, true);
+    float y = min.y + (height - textHeight) * 0.5f;
+    for (const char *line = label; line < end;)
+    {
+        const char *next = font->CalcWordWrapPosition(fontSize, line, end, wrapWidth);
+        const char *lineEnd = next;
+        while (lineEnd > line && ImCharIsBlankA(lineEnd[-1]))
+            --lineEnd;
+
+        const float lineWidth = ImGui::CalcTextSize(line, lineEnd).x;
+        dl->AddText(ImVec2(min.x + (width - lineWidth) * 0.5f, y), col, line, lineEnd);
+        y += fontSize;
+
+        line = next;
+        while (line < end && ImCharIsBlankA(*line))
+            ++line;
+        if (line < end && *line == '\n')
+            ++line;
+    }
+    dl->PopClipRect();
+
+    return clicked;
 }
 
 #ifdef __SWITCH__
