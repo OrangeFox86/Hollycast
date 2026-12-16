@@ -360,7 +360,7 @@ void gui_display_settings_header(ImVec2 normal_padding)
 	ImGui::PushFont(settingsTitleFont, 0.0f);
 
 	auto availableWidth = ImGui::GetContentRegionAvail().x;
-    if (ImGui::Button(T("Done"), ImVec2(availableWidth, uiScaled(30))))
+    if (VariableHeightButton(T("Done"), ImVec2(availableWidth, uiScaled(30))))
     {
     	if (uiUserScaleUpdated)
     	{
@@ -377,7 +377,7 @@ void gui_display_settings_header(ImVec2 normal_padding)
 	{
 		if (config::Settings::instance().hasPerGameConfig())
 		{
-			if (VariableHeightButton(T("Delete Game Config"), availableWidth, uiScaled(30)))
+			if (VariableHeightButton(T("Delete Game Config"), ImVec2(availableWidth, uiScaled(30))))
 			{
 				config::Settings::instance().setPerGameConfig(false);
 				config::Settings::instance().load(false);
@@ -386,7 +386,7 @@ void gui_display_settings_header(ImVec2 normal_padding)
 		}
 		else
 		{
-			if (VariableHeightButton(T("Make Game Config"), availableWidth, uiScaled(30)))
+			if (VariableHeightButton(T("Make Game Config"), ImVec2(availableWidth, uiScaled(30))))
 				config::Settings::instance().setPerGameConfig(true);
 		}
 	}

@@ -1407,8 +1407,10 @@ void endFrame()
 	EndGroup();
 }
 
-bool VariableHeightButton(const char *label, float width, float minHeight)
+bool VariableHeightButton(const char *label, ImVec2 size)
 {
+    float width = size.x;
+    float minHeight = size.y;
     if (minHeight < 0.f)
         minHeight = uiScaled(30);
 
