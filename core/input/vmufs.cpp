@@ -218,12 +218,16 @@ namespace vmufs
         std::array<u32, IconSizePixels> dest;
 		readIconDataSegment(dest.data(), &firstBlock[HeaderSize], firstChunkSourceSize, palette);
 
-        auto fatBlock = fileSystem->GetFATBlock();
-        if (!fatBlock.has_value())
-            return std::nullopt;
+        // Scan past the blocks preceding the header, and past the first block of the header
+        auto vmsReader = vmsData.GetReader();
+        for (int i = 0; i < headerBlockOffset + 1; i++)
+        {
+            if (!vmsReader.MoveNext())
+                return std::nullopt;
+        }
 
-		u16 nextBlockID = fatBlock->GetSuccessorBlockID(blockID);
-        u8* nextBlock = nextBlockID < vmufs::BlocksCount ? fileSystem->GetBlock(nextBlockID) : nullptr;
+
+        u8* nextBlock = vmsReader.GetCurrentBlock();
         if (nextBlock == nullptr)
             return std::nullopt;
 
@@ -390,7 +394,7 @@ namespace vmufs
         if (firstBlock == nullptr)
             return std::nullopt;
 
-        return VMSHeader(this, blockID, firstBlock);
+        return VMSHeader(firstBlock, GetVMSData(entry), headerBlockOffset);
     }
 
     DirectoryTable FileSystem::GetDirectoryTable() { return DirectoryTable(this); }

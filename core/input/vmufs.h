@@ -155,9 +155,9 @@ namespace vmufs
     // which may come from either a VMU device or a .vms file on disk.
     class VMSData
     {
-        std::variant<FileSystem*, VMSFile*> dataSource;
-        u16 firstBlockID;
-        u16 blocksCount;
+        const std::variant<FileSystem*, VMSFile*> dataSource;
+        const u16 firstBlockID;
+        const u16 blocksCount;
     public:
         VMSData(std::variant<FileSystem*, VMSFile*> dataSource, u16 firstBlockID, u16 blocksCount)
             : dataSource(dataSource), firstBlockID(firstBlockID), blocksCount(blocksCount) {}
@@ -181,15 +181,11 @@ namespace vmufs
     // https://vmudev.net/formats.html#formats_vms_header
     class VMSHeader
     {
-        FileSystem* fileSystem;
-        const u16 blockID;
         u8* const firstBlock;
+        VMSData vmsData;
+        const u16 headerBlockOffset;
 public:
-        // Create from a pointer to start of the VMS header.
-        VMSHeader(FileSystem* fileSystem, u16 blockID, u8* firstBlock) : fileSystem(fileSystem), blockID(blockID), firstBlock(firstBlock)
-        {
-            verify(firstBlock != nullptr);
-        }
+        VMSHeader(u8* firstBlock, VMSData vmsData, u16 headerBlockOffset) : firstBlock(firstBlock), vmsData(vmsData), headerBlockOffset(headerBlockOffset) {}
 
         static constexpr int HeaderSize = 0x80;
         static constexpr int IconSizeBytes = 0x200; // Size of a single icon bitmap. (4 bits per pixel)
