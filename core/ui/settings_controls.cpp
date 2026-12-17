@@ -1024,9 +1024,45 @@ public:
 	std::vector<vmufs::VMSFile> vmis;
 };
 
+static float vmsFileButtonWidth()
+{
+	return uiScaled(32) + ImGui::GetStyle().FramePadding.x * 2;
+}
+
+static bool RenderVmsFileIcon(std::string filename, vmufs::VMSHeader vmsHeader, std::vector<std::string>& allFileNames, bool& outHovered)
+{
+	ImguiID id(filename.c_str());
+	ImGui::BeginGroup();
+
+	ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
+	std::string sizeInBlocksString = std::to_string(vmsHeader.GetSizeInBlocks());
+	ImVec2 textSize = ImGui::CalcTextSize(sizeInBlocksString.c_str());
+
+	float width = vmsFileButtonWidth();
+	ImVec2 padding = ImGui::GetStyle().FramePadding;
+	float height = uiScaled(32) + padding.y * 2 + textSize.y;
+
+	ImVec2 pos = ImGui::GetCursorScreenPos();
+	ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(1.0f, 1.0f));
+	bool clicked = ImGui::Button(sizeInBlocksString.c_str(), ImVec2(width, height));
+	outHovered = ImGui::IsItemHovered();
+
+	ImGui::PopStyleVar();
+	ImGui::PopFont();
+
+	ImGui::SetCursorScreenPos(pos + padding);
+	ImguiVmsFileTexture iconTexture(filename, vmsHeader, 0, &allFileNames);
+	iconTexture.draw(ScaledVec2(32, 32));
+	ImGui::EndGroup();
+
+	return clicked;
+}
+
+// Lists VMS files on disk.
 class VMSListPopup
 {
 	std::string baseDirectoryPath;
+	std::vector<std::string> textureIDs;
 	std::optional<VMSFolderNode> baseDirectoryNode;
 	std::string errorMessage;
 
@@ -1050,9 +1086,10 @@ class VMSListPopup
 				continue;
 			}
 
-			if (stringEndsWith(fileInfo.path, ".vmi"))
+			if (stringEndsWith(fileInfo.path, ".vms"))
 			{
-				result.vmis.push_back(vmufs::VMSFile(fileInfo.path, fileInfo.name, fileInfo.size));
+				// TODO2: listContent call itself is not populating 'size'. Why?
+				result.vmis.push_back(vmufs::VMSFile(fileInfo.path, fileInfo.name, hostfs::storage().getFileInfo(fileInfo.path).size));
 			}
 		}
 
@@ -1089,6 +1126,7 @@ public:
 		baseDirectoryPath = "";
 		baseDirectoryNode = {};
 		errorMessage = "";
+		ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
 	}
 
 	void Open()
@@ -1111,8 +1149,14 @@ public:
 
 		for (auto& vmsFile : node.vmis)
 		{
-			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(vmsFile.name.c_str());
+			auto data = vmsFile.GetVMSData();
+			auto reader = data.GetReader();
+			u8* firstBlock = reader.GetCurrentBlock();
+			if (firstBlock == nullptr)
+				continue;
+
+			bool hovered;
+			RenderVmsFileIcon(vmsFile.name, vmufs::VMSHeader(firstBlock, data, 0), textureIDs, hovered);
 		}
 
 		ImGui::TreePop();
@@ -1166,7 +1210,7 @@ class VmuManagerPopup
 {
 private:
 	// List of file names found on the VMU(s). Used to clean up associated resources.
-	std::vector<std::string> allFileNames;
+	std::vector<std::string> allFileNames; // TODO2: rename to 'textureIDs'
 	// Currently hovered VMS file. Note: must be reset to nullopt if the associated FileSystem block is freed.
 	std::optional<vmufs::DirectoryEntry> hoveredEntry;
 	// File system of the currently viewed VMU device.
@@ -1256,38 +1300,15 @@ private:
 		RenderFreeSpaceMeter(fileSystem);
 	}
 
-	float vmsFileButtonWidth()
+	// TODO2: inline. Share SameLine flow logic
+	bool RenderVmsFileIcon(vmufs::DirectoryEntry directoryEntry, vmufs::VMSHeader vmsHeader)
 	{
-		return uiScaled(32) + ImGui::GetStyle().FramePadding.x * 2;
-	}
-
-	void RenderVmsFileIcon(vmufs::DirectoryEntry directoryEntry, vmufs::VMSHeader vmsHeader)
-	{
-		std::string filename = directoryEntry.GetFilename();
-		ImguiID id(filename.c_str());
-		ImGui::BeginGroup();
-
-		ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
-		std::string sizeInBlocksString = std::to_string(directoryEntry.GetSizeInBlocks());
-		ImVec2 textSize = ImGui::CalcTextSize(sizeInBlocksString.c_str());
-
-		float width = vmsFileButtonWidth();
-		ImVec2 padding = ImGui::GetStyle().FramePadding;
-		float height = uiScaled(32) + padding.y * 2 + textSize.y;
-
-		ImVec2 pos = ImGui::GetCursorScreenPos();
-		ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(1.0f, 1.0f));
-		ImGui::Button(sizeInBlocksString.c_str(), ImVec2(width, height));
-		if (ImGui::IsItemHovered())
+		bool hovered;
+		bool clicked = ::RenderVmsFileIcon(directoryEntry.GetFilename(), vmsHeader, allFileNames, hovered);
+		if (hovered)
 			hoveredEntry = directoryEntry;
 
-		ImGui::PopStyleVar();
-		ImGui::PopFont();
-
-		ImGui::SetCursorScreenPos(pos + padding);
-		ImguiVmsFileTexture iconTexture(filename, vmsHeader, 0, &allFileNames);
-		iconTexture.draw(ScaledVec2(32, 32));
-		ImGui::EndGroup();
+		return clicked;
 	}
 
 	void RenderVmsFileList(vmufs::FileSystem& fileSystem)

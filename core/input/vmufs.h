@@ -181,10 +181,14 @@ namespace vmufs
         };
 
         // Gets a reader positioned on the first block of the VMS data.
+        u16 GetBlocksCount() { return blocksCount; }
         Reader GetReader() { return Reader(this, firstBlockID); }
     };
 
     // https://vmudev.net/formats.html#formats_vms_header
+    // TODO2: currently feels like this is mixing responsibilities in a clunky way
+    // Would rather this were just a view over the 1st 128 bytes of the header
+    // VMSData instead could hold the helper for reading the n'th icon.
     class VMSHeader
     {
         u8* const firstBlock;
@@ -198,6 +202,8 @@ public:
         static constexpr int IconSizePixels = IconSizeBytes * 2;
         static constexpr int PaletteLengthBytes = 0x20;
         static constexpr int PaletteLength = 0x10;
+
+        u16 GetSizeInBlocks() { return vmsData.GetBlocksCount(); }
 
         std::string GetVMUDescription();
         std::string GetDreamcastDescription();

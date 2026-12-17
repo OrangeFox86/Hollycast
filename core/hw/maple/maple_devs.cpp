@@ -802,6 +802,7 @@ u32 maple_sega_vmu::dma(u32 cmd)
 
 std::string maple_sega_vmu::description()
 {
+	// TODO2: std::filesystem::path here to avoid i/o
 	std::string path = hostfs::getVmuPath(logical_port, true);
 	return hostfs::storage().getFileInfo(path).name;
 }
