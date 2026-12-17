@@ -61,7 +61,7 @@ namespace vmufs
     }
 
     // begin class VMSFile
-    VMSData VMSFile::GetData()
+    VMSData VMSFile::GetVMSData()
     {
         return VMSData(this, 0, this->size / BlockSize);
     }
@@ -146,7 +146,7 @@ namespace vmufs
             return nullptr;
         }
 
-        return &content[currentBlockID];
+        return &content[currentBlockID * BlockSize];
     }
     // end class VMSData
 

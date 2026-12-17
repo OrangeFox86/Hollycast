@@ -133,6 +133,7 @@ namespace vmufs
     static constexpr u16 FAT_Unallocated = 0xfffc;
     static constexpr u16 FAT_LastInFile = 0xfffa;
 
+    // Lazy wrapper around a .vms file on disk.
     class VMSFile
     {
     private:
@@ -148,7 +149,7 @@ namespace vmufs
         VMSFile(std::string path, std::string name, size_t size) : path(path), name(name), size(size) {}
 
         u8* GetContentInternal(std::string& outError);
-        VMSData GetData();
+        VMSData GetVMSData();
     };
 
     // Provides access to a VMS data stream,
@@ -171,10 +172,15 @@ namespace vmufs
             Reader(VMSData* vmsData, u16 firstBlockID) : vmsData(vmsData), currentBlockID(firstBlockID) {}
 
         public:
+            // If there is a next block, advances the reader to it and returns true. Otherwise, returns false.
             bool MoveNext();
+            // Get pointer to current block. Can be nullptr on a failed read.
+            // Valid to use if either MoveNext has not been called yet,
+            // or, the most recent call to MoveNext returned true.
             u8* GetCurrentBlock();
         };
 
+        // Gets a reader positioned on the first block of the VMS data.
         Reader GetReader() { return Reader(this, firstBlockID); }
     };
 
