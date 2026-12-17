@@ -1021,7 +1021,7 @@ public:
 	std::string path;
 	std::string name;
 	std::vector<VMSFolderNode> subdirectories;
-	std::vector<std::string> vmis;
+	std::vector<vmufs::VMSFile> vmis;
 };
 
 class VMSListPopup
@@ -1052,7 +1052,7 @@ class VMSListPopup
 
 			if (stringEndsWith(fileInfo.path, ".vmi"))
 			{
-				result.vmis.push_back(fileInfo.name);
+				result.vmis.push_back(vmufs::VMSFile(fileInfo.path, fileInfo.name, fileInfo.size));
 			}
 		}
 
@@ -1109,10 +1109,10 @@ public:
 			RenderNode(childNode);
 		}
 
-		for (auto& name : node.vmis)
+		for (auto& vmsFile : node.vmis)
 		{
 			ImGui::TableNextColumn();
-			ImGui::TextUnformatted(name.c_str());
+			ImGui::TextUnformatted(vmsFile.name.c_str());
 		}
 
 		ImGui::TreePop();

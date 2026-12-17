@@ -24,7 +24,9 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <variant>
 #include <vector>
+#include "oslib/storage.h"
 #include "hw/maple/maple_devs.h"
 #include "hw/maple/maple_if.h"
 #include "types.h"
@@ -128,6 +130,66 @@ namespace vmufs
 
     static constexpr u16 FAT_Unallocated = 0xfffc;
     static constexpr u16 FAT_LastInFile = 0xfffa;
+
+    // Metadata and lazy loaded content of a vmi+vms file on disk.
+    class VMSFile
+    {
+    public:
+        class Content
+        {
+        public:
+            // Can be nullptr, in which case errorMessage is expected to be non-empty
+            std::unique_ptr<u8[]> data;
+            std::string errorMessage;
+        };
+
+    private:
+        Content lazyContent;
+
+    public:
+        const std::string path;
+        const std::string name;
+        // File size in bytes
+        const size_t size;
+
+        VMSFile(std::string path, std::string name, size_t size) : path(path), name(name), size(size) {}
+
+        // TODO2: maybe this should just return a 'VMSData'?
+        // Lifetime is the same as the enclosing VMSFile.
+        // The whole file content is read the first time this is called
+        Content& GetContent();
+    };
+
+    // Provides access to a VMS data stream,
+    // which may come from either a VMU device or a .vms file on disk.
+    class VMSData
+    {
+        std::variant<FileSystem*, VMSFile*> dataSource;
+        u16 firstBlockID;
+        u16 blocksCount;
+
+        VMSData(std::variant<FileSystem*, VMSFile*> dataSource, u16 firstBlockID, u16 blocksCount)
+            : dataSource(dataSource), firstBlockID(firstBlockID), blocksCount(blocksCount) {}
+
+    public:
+        static VMSData FromVMU(FileSystem* fileSystem, DirectoryEntry directoryEntry);
+        static VMSData FromVMSFile(VMSFile* vmsFile);
+
+        class Reader
+        {
+            friend VMSData;
+
+            VMSData* vmsData;
+            u16 currentBlockID;
+            Reader(VMSData* vmsData, u16 firstBlockID) : vmsData(vmsData), currentBlockID(firstBlockID) {}
+
+        public:
+            bool MoveNext();
+            u8* GetCurrentBlock();
+        };
+
+        Reader GetReader() { return Reader(this, firstBlockID); }
+    };
 
     // https://vmudev.net/formats.html#formats_vms_header
     class VMSHeader

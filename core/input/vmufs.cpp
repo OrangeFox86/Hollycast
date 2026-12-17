@@ -23,9 +23,11 @@
 #include <array>
 #include <cstring>
 #include <optional>
+#include <variant>
 #include "cfg/option.h"
 #include "dreamlink/maplelink.h"
 #include "hw/maple/maple_devs.h"
+#include "oslib/i18n.h"
 #include "oslib/oslib.h"
 #include "oslib/storage.h"
 #include "rend/texconv.h"
@@ -57,6 +59,98 @@ namespace vmufs
         data[2] = value >> 16 & 0xff;
         data[3] = value >> 24 & 0xff;
     }
+
+    // begin class VMSFile
+    static VMSFile::Content CreateContent(std::string path, size_t size)
+    {
+        VMSFile::Content content;
+        auto file = std::unique_ptr<hostfs::File>(hostfs::storage().openFile(path, "rb"));
+        if (file == nullptr)
+        {
+            content.errorMessage = strprintf(i18n::T("Could not open file %s"), path.c_str());
+            return content;
+        }
+
+        if (file->size() != size || size % BlockSize != 0)
+        {
+            content.errorMessage = strprintf(i18n::T("VMS file is malformed: %s"), path.c_str());
+            return content;
+        }
+
+        auto data = std::make_unique<u8[]>(size);
+        if (file->read(data.get(), 1, size) != size)
+        {
+            content.errorMessage = strprintf(i18n::T("Failed to read file %s"), path.c_str());
+            return content;
+        }
+
+        content.data = std::move(data);
+        return content;
+    }
+    VMSFile::Content& VMSFile::GetContent()
+    {
+        if (lazyContent.data == nullptr && lazyContent.errorMessage.empty())
+        {
+            lazyContent = CreateContent(path, size);
+        }
+
+        return lazyContent;
+    }
+    // end class VMSFile
+
+    // begin class VMSData
+    VMSData VMSData::FromVMU(FileSystem* fileSystem, DirectoryEntry entry)
+    {
+        return VMSData(fileSystem, entry.GetStartFAT(), entry.GetSizeInBlocks());
+    }
+
+    VMSData VMSData::FromVMSFile(VMSFile* vmsFile)
+    {
+        return VMSData(vmsFile, 0, vmsFile->size / BlockSize);
+    }
+
+    bool VMSData::Reader::MoveNext()
+    {
+        if (vmsData->dataSource.index() == 0)
+        {
+            FileSystem* fileSystem = std::get<0>(vmsData->dataSource);
+            std::optional<FATBlock> fatBlock = fileSystem->GetFATBlock();
+            if (!fatBlock.has_value())
+                return false;
+
+            u16 nextBlockID = fatBlock->GetSuccessorBlockID(currentBlockID);
+            if (nextBlockID >= BlocksCount)
+                return false;
+
+            currentBlockID = nextBlockID;
+            return true;
+        }
+
+        assert(vmsData->dataSource.index() == 1);
+        u16 nextBlockID = currentBlockID + 1;
+        if (nextBlockID >= vmsData->blocksCount)
+            return false;
+
+        currentBlockID = nextBlockID;
+        return true;
+    }
+
+    u8* VMSData::Reader::GetCurrentBlock()
+    {
+        if (vmsData->dataSource.index() == 0)
+        {
+            FileSystem* fileSystem = std::get<0>(vmsData->dataSource);
+            return fileSystem->GetBlock(currentBlockID);
+        }
+
+        VMSFile& vmsFile = *std::get<1>(vmsData->dataSource);
+        auto& content = vmsFile.GetContent();
+        if (content.data == nullptr)
+            return nullptr;
+
+        return &content.data[currentBlockID];
+    }
+    // end class VMSData
 
     // begin class VMSHeader
     u8* VMSHeader::GetRawVMUDescription() { return &firstBlock[Offset_VMUDescription]; }
@@ -167,7 +261,7 @@ namespace vmufs
         // https://github.com/OrangeFox86/Hollycast/issues/111
         // We should probably expect the filenames and VMS header descriptions to be in Shift-JIS, and convert to UTF-8 for ImGui.
         // This isn't implemented for now. But definitely should be for good Japanese game support.
-        int len = strnlen((const char*)rawFilename, FilenameLength);
+        size_t len = strnlen((const char*)rawFilename, FilenameLength);
         return std::string(rawFilename, &rawFilename[len]);
     }
 
@@ -431,7 +525,7 @@ namespace vmufs
     std::string VMIInfo::GetDescription()
     {
         u8* rawDescription = GetRawDescription();
-        int len = strnlen((const char*)rawDescription, DescriptionSize);
+        size_t len = strnlen((const char*)rawDescription, DescriptionSize);
         return std::string(rawDescription, &rawDescription[len]);
     }
 
@@ -439,7 +533,7 @@ namespace vmufs
     std::string VMIInfo::GetCopyright()
     {
         u8* rawDescription = GetRawCopyright();
-        int len = strnlen((const char*)rawDescription, CopyrightSize);
+        size_t len = strnlen((const char*)rawDescription, CopyrightSize);
         return std::string(rawDescription, &rawDescription[len]);
     }
 
@@ -460,7 +554,7 @@ namespace vmufs
     std::string VMIInfo::GetVMUFileName()
     {
         u8* rawDescription = GetRawVMUFileName();
-        int len = strnlen((const char*)rawDescription, VmuFileNameSize);
+        size_t len = strnlen((const char*)rawDescription, VmuFileNameSize);
         return std::string(rawDescription, &rawDescription[len]);
     }
 
