@@ -61,54 +61,47 @@ namespace vmufs
     }
 
     // begin class VMSFile
-    static VMSFile::Content CreateContent(std::string path, size_t size)
+    VMSData VMSFile::GetData()
     {
-        VMSFile::Content content;
+        return VMSData(this, 0, this->size / BlockSize);
+    }
+
+    static std::unique_ptr<u8[]> LoadContent(std::string path, size_t size, std::string& outError)
+    {
         auto file = std::unique_ptr<hostfs::File>(hostfs::storage().openFile(path, "rb"));
         if (file == nullptr)
         {
-            content.errorMessage = strprintf(i18n::T("Could not open file %s"), path.c_str());
-            return content;
+            outError = strprintf(i18n::T("Could not open file %s"), path.c_str());
+            return nullptr;
         }
 
         if (file->size() != size || size % BlockSize != 0)
         {
-            content.errorMessage = strprintf(i18n::T("VMS file is malformed: %s"), path.c_str());
-            return content;
+            outError = strprintf(i18n::T("VMS file is malformed: %s"), path.c_str());
+            return nullptr;
         }
 
         auto data = std::make_unique<u8[]>(size);
         if (file->read(data.get(), 1, size) != size)
         {
-            content.errorMessage = strprintf(i18n::T("Failed to read file %s"), path.c_str());
-            return content;
+            outError = strprintf(i18n::T("Failed to read file %s"), path.c_str());
+            return nullptr;
         }
 
-        content.data = std::move(data);
-        return content;
+        return data;
     }
-    VMSFile::Content& VMSFile::GetContent()
-    {
-        if (lazyContent.data == nullptr && lazyContent.errorMessage.empty())
-        {
-            lazyContent = CreateContent(path, size);
-        }
 
-        return lazyContent;
+    u8* VMSFile::GetContentInternal(std::string& outError)
+    {
+        if (lazyFileContent == nullptr && lazyErrorMessage.empty())
+            lazyFileContent = LoadContent(path, size, lazyErrorMessage);
+
+        outError = lazyErrorMessage;
+        return lazyFileContent.get();
     }
     // end class VMSFile
 
     // begin class VMSData
-    VMSData VMSData::FromVMU(FileSystem* fileSystem, DirectoryEntry entry)
-    {
-        return VMSData(fileSystem, entry.GetStartFAT(), entry.GetSizeInBlocks());
-    }
-
-    VMSData VMSData::FromVMSFile(VMSFile* vmsFile)
-    {
-        return VMSData(vmsFile, 0, vmsFile->size / BlockSize);
-    }
-
     bool VMSData::Reader::MoveNext()
     {
         if (vmsData->dataSource.index() == 0)
@@ -143,12 +136,17 @@ namespace vmufs
             return fileSystem->GetBlock(currentBlockID);
         }
 
-        VMSFile& vmsFile = *std::get<1>(vmsData->dataSource);
-        auto& content = vmsFile.GetContent();
-        if (content.data == nullptr)
+        VMSFile* vmsFile = std::get<1>(vmsData->dataSource);
+        std::string error;
+        u8* content = vmsFile->GetContentInternal(error);
+        if (content == nullptr)
+        {
+            // TODO2: propagate out?
+            WARN_LOG(INPUT, i18n::T("VMS load error: %s"), error.c_str());
             return nullptr;
+        }
 
-        return &content.data[currentBlockID];
+        return &content[currentBlockID];
     }
     // end class VMSData
 
@@ -368,6 +366,11 @@ namespace vmufs
         memcpy(block, &rxMsg.data[8], BlockSize);
 
         return block;
+    }
+
+    VMSData FileSystem::GetVMSData(DirectoryEntry entry)
+    {
+        return VMSData(this, entry.GetStartFAT(), entry.GetSizeInBlocks());
     }
 
     std::optional<VMSHeader> FileSystem::GetVMSHeader(DirectoryEntry entry)

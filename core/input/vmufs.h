@@ -38,6 +38,7 @@ namespace vmufs
     // - Other classes are thin wrappers around the FileSystem or aforementioned pointers. They can be passed by value if desired.
     // - Other class methods allow interpreting the data. Conversion is performed "on demand".
 
+    class VMSData;
     class VMSHeader;
     class DirectoryEntry;
     class FATBlock;
@@ -82,6 +83,7 @@ namespace vmufs
 
         //! Returns nullptr on failure to get the block.
         u8* GetBlock(u16 blockID);
+        VMSData GetVMSData(DirectoryEntry entry);
         std::optional<VMSHeader> GetVMSHeader(DirectoryEntry entry);
         DirectoryTable GetDirectoryTable();
         std::optional<FATBlock> GetFATBlock();
@@ -131,20 +133,11 @@ namespace vmufs
     static constexpr u16 FAT_Unallocated = 0xfffc;
     static constexpr u16 FAT_LastInFile = 0xfffa;
 
-    // Metadata and lazy loaded content of a vmi+vms file on disk.
     class VMSFile
     {
-    public:
-        class Content
-        {
-        public:
-            // Can be nullptr, in which case errorMessage is expected to be non-empty
-            std::unique_ptr<u8[]> data;
-            std::string errorMessage;
-        };
-
     private:
-        Content lazyContent;
+        std::unique_ptr<u8[]> lazyFileContent;
+        std::string lazyErrorMessage;
 
     public:
         const std::string path;
@@ -154,10 +147,8 @@ namespace vmufs
 
         VMSFile(std::string path, std::string name, size_t size) : path(path), name(name), size(size) {}
 
-        // TODO2: maybe this should just return a 'VMSData'?
-        // Lifetime is the same as the enclosing VMSFile.
-        // The whole file content is read the first time this is called
-        Content& GetContent();
+        u8* GetContentInternal(std::string& outError);
+        VMSData GetData();
     };
 
     // Provides access to a VMS data stream,
@@ -167,13 +158,9 @@ namespace vmufs
         std::variant<FileSystem*, VMSFile*> dataSource;
         u16 firstBlockID;
         u16 blocksCount;
-
+    public:
         VMSData(std::variant<FileSystem*, VMSFile*> dataSource, u16 firstBlockID, u16 blocksCount)
             : dataSource(dataSource), firstBlockID(firstBlockID), blocksCount(blocksCount) {}
-
-    public:
-        static VMSData FromVMU(FileSystem* fileSystem, DirectoryEntry directoryEntry);
-        static VMSData FromVMSFile(VMSFile* vmsFile);
 
         class Reader
         {
