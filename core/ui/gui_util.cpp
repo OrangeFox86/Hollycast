@@ -1434,7 +1434,7 @@ bool VariableHeightButton(const char *label, ImVec2 size)
 
     // Draw the label text centered within the button's rectangle, handling word wrapping and multiline text
     dl->PushClipRect(min, max, true);
-    float y = min.y + gui_centerIn(height, textHeight) - uiScaled(1.f);
+    float y = min.y + gui_centerIn(height, textHeight) - 1.0f;
     for (const char *line = label; line < end;)
     {
         const char *next = font->CalcWordWrapPosition(fontSize, line, end, wrapWidth);
