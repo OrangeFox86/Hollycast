@@ -431,7 +431,7 @@ class SettingsDialog
 {
 public:
 	SettingsDialog(VerticalTabBar& settingsTabBar, float maxDialogWidth) :
-		minSettingsWidth(
+		minFloatingWidth(
 			settingsTabBar.TabBarWidth() +
 			(ImGui::GetStyle().ItemSpacing.x * 3) + // 3: left, right, and between tab bar and content
 			settingsTabBar.MaxContentWidth() +
@@ -448,7 +448,7 @@ public:
 		const float areaWidth = ImGui::GetIO().DisplaySize.x - insetLeft - insetRight;
 		const float areaHeight = ImGui::GetIO().DisplaySize.y - insetTop - insetBottom;
 		const float windowPadding = ImGui::GetStyle().WindowPadding.x * 2;
-		const float minWindowWidth = minSettingsWidth + windowPadding;
+		const float minWindowWidth = minFloatingWidth + windowPadding;
 		const float maxWindowWidth = maxSettingsWidth + windowPadding;
 		const float windowHeight = areaHeight - topBottomMargin;
 		// Float only when the minimum width fits; otherwise fill the whole area
@@ -498,7 +498,7 @@ public:
 	}
 
 private:
-	const float minSettingsWidth;
+	const float minFloatingWidth;
 	const float maxSettingsWidth;
 	bool popupVisible = false;
 };

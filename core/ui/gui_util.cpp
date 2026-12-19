@@ -1411,8 +1411,6 @@ bool VariableHeightButton(const char *label, ImVec2 size)
 {
     float width = size.x;
     float minHeight = size.y;
-    if (minHeight < 0.f)
-        minHeight = uiScaled(30);
 
     // Calculate the height required for the text, considering word wrapping and padding
     const ImGuiStyle &style = ImGui::GetStyle();
@@ -1436,20 +1434,20 @@ bool VariableHeightButton(const char *label, ImVec2 size)
 
     // Draw the label text centered within the button's rectangle, handling word wrapping and multiline text
     dl->PushClipRect(min, max, true);
-    float y = min.y + (height - textHeight) * 0.5f;
+    float y = min.y + gui_centerIn(height, textHeight) - uiScaled(1.f);
     for (const char *line = label; line < end;)
     {
         const char *next = font->CalcWordWrapPosition(fontSize, line, end, wrapWidth);
         const char *lineEnd = next;
-        while (lineEnd > line && ImCharIsBlankA(lineEnd[-1]))
+        while (lineEnd > line && std::isspace(lineEnd[-1]))
             --lineEnd;
 
         const float lineWidth = ImGui::CalcTextSize(line, lineEnd).x;
-        dl->AddText(ImVec2(min.x + (width - lineWidth) * 0.5f, y), col, line, lineEnd);
+        dl->AddText(ImVec2(min.x + gui_centerIn(width, lineWidth), y), col, line, lineEnd);
         y += fontSize;
 
         line = next;
-        while (line < end && ImCharIsBlankA(*line))
+        while (line < end && (*line == ' ' || *line == '\t'))
             ++line;
         if (line < end && *line == '\n')
             ++line;
