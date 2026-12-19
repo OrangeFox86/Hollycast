@@ -1,3 +1,4 @@
+<!-- Portions Copyright 2026 The Hollycast Authors -->
 # Hollycast
 
 ![Hollycast](banner.png)
@@ -85,9 +86,14 @@ cmake --list-presets
 # Run CMake configure. Rerunning this is usually only necessary when certain files like CMakeLists.txt change.
 cmake --preset <PRESET>
 
+# Run CMake configure on macOS (optionally doing your work in the resulting xcode project)
+./shell/apple/generate_xcode_project.command
+
 # Run the build. Using the same preset name as for the configure will generally work.
 cmake --build --preset <PRESET>
 ```
+
+In VS Code, you can generally use "Run Build Task" (ctrl+shift+B) or "Start Debugging" (F5) in order to build and debug.
 
 ### Build Instructions for Android
 

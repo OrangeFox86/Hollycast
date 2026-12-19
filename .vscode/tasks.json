@@ -39,16 +39,21 @@
         },
         {
             "label": "CMake: build",
-            "type": "shell",
+            "type": "process",
             "command": "cmake",
-            "args": ["--build", "--preset", "default"],
+            "args": [
+                "-DPRESET=default",
+                "-DBINARY_DIR=build",
+                "-P",
+                "${workspaceFolder}/.vscode/cmake-build.cmake"
+            ],
             "group": {
                 "kind": "build",
                 "isDefault": false
             },
             "problemMatcher": [],
             "dependsOn": [
-                "CMake: configure"
+                "Copy CMakeUserPresets.json"
             ],
             "hide": true
         },
@@ -81,16 +86,29 @@
         },
         {
             "label": "CMake: build (Debug)",
-            "type": "shell",
+            "type": "process",
             "command": "cmake",
-            "args": ["--build", "--preset", "debug"],
+            "args": [
+                "-DPRESET=debug",
+                "-DBINARY_DIR=build",
+                "-P",
+                "${workspaceFolder}/.vscode/cmake-build.cmake"
+            ],
+            "linux": {
+                "args": [
+                    "-DPRESET=debug",
+                    "-DBINARY_DIR=build-debug",
+                    "-P",
+                    "${workspaceFolder}/.vscode/cmake-build.cmake"
+                ]
+            },
             "group": {
                 "kind": "build",
                 "isDefault": false
             },
             "problemMatcher": [],
             "dependsOn": [
-                "CMake: configure (Debug)"
+                "Copy CMakeUserPresets.json"
             ],
             "hide": true
         },
@@ -123,16 +141,21 @@
         },
         {
             "label": "CMake: build unit tests (Debug)",
-            "type": "shell",
+            "type": "process",
             "command": "cmake",
-            "args": ["--build", "--preset", "unit-tests-debug"],
+            "args": [
+                "-DPRESET=unit-tests-debug",
+                "-DBINARY_DIR=build-unit-tests-debug",
+                "-P",
+                "${workspaceFolder}/.vscode/cmake-build.cmake"
+            ],
             "group": {
                 "kind": "build",
                 "isDefault": false
             },
             "problemMatcher": [],
             "dependsOn": [
-                "CMake: configure unit tests (Debug)"
+                "Copy CMakeUserPresets.json"
             ],
             "hide": true
         },
