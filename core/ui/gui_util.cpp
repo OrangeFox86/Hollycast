@@ -1243,11 +1243,10 @@ ImTextureID ImguiVmsFileTexture::getId()
 		try {
 			// https://github.com/OrangeFox86/Hollycast/issues/111: adjust 'ReadIconData' so it uses 'iconIndex'
 			bool success = false;
-			std::array<u32, vmufs::VMSHeader::IconSizePixels> iconData;
-			if (vmsHeader.GetIconCount() > iconIndex)
+			std::array<u32, vmufs::VMSData::IconSizePixels> iconData;
+			if (auto vmsHeader = vmsData.GetHeader(); vmsHeader.has_value() && vmsHeader->GetIconCount() > iconIndex)
 			{
-				auto vmsIconData = vmsHeader.ReadIconData();
-				if (vmsIconData.has_value())
+				if (auto vmsIconData = vmsData.ReadIconData(); vmsIconData.has_value())
 				{
 					iconData = *vmsIconData;
 					success = true;

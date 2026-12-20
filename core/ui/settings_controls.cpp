@@ -1000,20 +1000,6 @@ static void gamepadSettingsPopup(const std::shared_ptr<GamepadDevice>& gamepad)
 	}
 }
 
-static bool stringEndsWith(std::string_view str, std::string_view suffix)
-{
-	if (suffix.size() > str.size())
-		return false;
-
-	return std::equal(
-		suffix.rbegin(), suffix.rend(),
-		str.rbegin(),
-		[](u8 a, u8 b) {
-			return std::tolower(a) == std::tolower(b);
-		}
-	);
-}
-
 // Node in a directory tree specialized for the purpose of displaying vms+vmi files.
 class VMSFolderNode
 {
@@ -1029,13 +1015,16 @@ static float vmsFileButtonWidth()
 	return uiScaled(32) + ImGui::GetStyle().FramePadding.x * 2;
 }
 
-static bool RenderVmsFileIcon(std::string filename, vmufs::VMSHeader vmsHeader, std::vector<std::string>& allFileNames, bool& outHovered)
+static bool RenderVmsFileIcon(vmufs::VMSData vmsData, std::vector<std::string>& allFileNames, bool& outHovered)
 {
+	// TODO2: the assumption seems weird. Can't we just pass it so callers know it's required
+	assert(vmsData.GetDirectoryEntry() != std::nullopt);
+	std::string filename = vmsData.GetDirectoryEntry()->GetFilename();
 	ImguiID id(filename.c_str());
 	ImGui::BeginGroup();
 
 	ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
-	std::string sizeInBlocksString = std::to_string(vmsHeader.GetSizeInBlocks());
+	std::string sizeInBlocksString = std::to_string(vmsData.GetDirectoryEntry()->GetSizeInBlocks());
 	ImVec2 textSize = ImGui::CalcTextSize(sizeInBlocksString.c_str());
 
 	float width = vmsFileButtonWidth();
@@ -1051,7 +1040,7 @@ static bool RenderVmsFileIcon(std::string filename, vmufs::VMSHeader vmsHeader, 
 	ImGui::PopFont();
 
 	ImGui::SetCursorScreenPos(pos + padding);
-	ImguiVmsFileTexture iconTexture(filename, vmsHeader, 0, &allFileNames);
+	ImguiVmsFileTexture iconTexture(filename, vmsData, 0, &allFileNames);
 	iconTexture.draw(ScaledVec2(32, 32));
 	ImGui::EndGroup();
 
@@ -1089,7 +1078,7 @@ class VMSListPopup
 			if (stringEndsWith(fileInfo.path, ".vms"))
 			{
 				// TODO2: listContent call itself is not populating 'size'. Why?
-				result.vmis.push_back(vmufs::VMSFile(fileInfo.path, fileInfo.name, hostfs::storage().getFileInfo(fileInfo.path).size));
+				result.vmis.push_back(vmufs::VMSFile(fileInfo.path));
 			}
 		}
 
@@ -1149,14 +1138,11 @@ public:
 
 		for (auto& vmsFile : node.vmis)
 		{
-			auto data = vmsFile.GetVMSData();
-			auto reader = data.GetReader();
-			u8* firstBlock = reader.GetCurrentBlock();
-			if (firstBlock == nullptr)
+			if (!vmsFile.GetVMSData().GetDirectoryEntry().has_value())
 				continue;
 
 			bool hovered;
-			RenderVmsFileIcon(vmsFile.name, vmufs::VMSHeader(firstBlock, data, 0), textureIDs, hovered);
+			RenderVmsFileIcon(vmsFile.GetVMSData(), textureIDs, hovered);
 		}
 
 		ImGui::TreePop();
@@ -1300,28 +1286,14 @@ private:
 		RenderFreeSpaceMeter(fileSystem);
 	}
 
-	// TODO2: inline. Share SameLine flow logic
-	bool RenderVmsFileIcon(vmufs::DirectoryEntry directoryEntry, vmufs::VMSHeader vmsHeader)
-	{
-		bool hovered;
-		bool clicked = ::RenderVmsFileIcon(directoryEntry.GetFilename(), vmsHeader, allFileNames, hovered);
-		if (hovered)
-			hoveredEntry = directoryEntry;
-
-		return clicked;
-	}
-
 	void RenderVmsFileList(vmufs::FileSystem& fileSystem)
 	{
 		vmufs::DirectoryTable table = fileSystem.GetDirectoryTable();
 
 		bool first = true;
-		for (vmufs::DirectoryEntry entry : table.GetFiles())
+		for (vmufs::VMSData vmsData : table.GetFiles())
 		{
-			std::optional<vmufs::VMSHeader> header = fileSystem.GetVMSHeader(entry);
-			if (!header.has_value())
-				break; // Failed to read, bail out.
-
+			assert(vmsData.GetDirectoryEntry().has_value());
 			if (!first)
 			{
 				ImGui::SameLine();
@@ -1330,7 +1302,11 @@ private:
 					ImGui::NewLine();
 			}
 			first = false;
-			RenderVmsFileIcon(entry, *header);
+
+			bool hovered;
+			RenderVmsFileIcon(vmsData, allFileNames, hovered);
+			if (hovered)
+				hoveredEntry = *vmsData.GetDirectoryEntry();
 		}
 	}
 

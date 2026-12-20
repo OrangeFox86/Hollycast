@@ -342,8 +342,8 @@ private:
 class ImguiVmsFileTexture : public ImguiTexture
 {
 public:
-	ImguiVmsFileTexture(std::string name, vmufs::VMSHeader vmsHeader, u16 iconIndex, std::vector<std::string>* allFileNames)
-		: name(name), vmsHeader(vmsHeader), iconIndex(iconIndex), allFileNames(allFileNames) {}
+	ImguiVmsFileTexture(std::string name, vmufs::VMSData vmsData, u16 iconIndex, std::vector<std::string>* allFileNames)
+		: name(name), vmsData(vmsData), iconIndex(iconIndex), allFileNames(allFileNames) {}
 
 	ImTextureID getId() override;
 	static void deferDeleteTextures(std::vector<std::string>& names);
@@ -351,7 +351,7 @@ public:
 
 private:
 	std::string name;
-	vmufs::VMSHeader vmsHeader;
+	vmufs::VMSData vmsData;
 	u16 iconIndex;
 	std::vector<std::string>* allFileNames;
 

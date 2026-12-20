@@ -63,10 +63,10 @@ namespace vmufs
     // begin class VMSFile
     VMSData VMSFile::GetVMSData()
     {
-        return VMSData(this, 0, this->size / BlockSize);
+        return VMSData(this);
     }
 
-    static std::unique_ptr<u8[]> LoadContent(std::string path, size_t size, std::string& outError)
+    static std::unique_ptr<u8[]> LoadContent(std::string path, std::string& outError)
     {
         auto file = std::unique_ptr<hostfs::File>(hostfs::storage().openFile(path, "rb"));
         if (file == nullptr)
@@ -75,7 +75,9 @@ namespace vmufs
             return nullptr;
         }
 
-        if (file->size() != size || size % BlockSize != 0)
+        // TODO2: verify consistency with directory entry?
+        size_t size = file->size();
+        if (size % BlockSize != 0)
         {
             outError = strprintf(i18n::T("VMS file is malformed: %s"), path.c_str());
             return nullptr;
@@ -91,22 +93,131 @@ namespace vmufs
         return data;
     }
 
-    u8* VMSFile::GetContentInternal(std::string& outError)
+    u8* VMSFile::GetContent(std::string& outError)
     {
-        if (lazyFileContent == nullptr && lazyErrorMessage.empty())
-            lazyFileContent = LoadContent(path, size, lazyErrorMessage);
+        if (lazyFileContent == nullptr && lazyFileError.empty())
+        {
+            lazyFileContent = LoadContent(vmsPath, lazyFileError);
+        }
 
-        outError = lazyErrorMessage;
+        outError = lazyFileError;
         return lazyFileContent.get();
+    }
+
+    static u8 BinaryToBCD(u8 value)
+    {
+        assert(value >= 0 && value <= 99);
+        u8 digit1 = value / 10;
+        u8 digit0 = value % 10;
+        int digits = (digit1 << 4) | digit0;
+        assert((u8)digits == digits);
+        return (u8)digits;
+    }
+
+    static BCDDate BinaryToBCD(BinaryDate binaryDate)
+    {
+        return {
+            BinaryToBCD(binaryDate.year / 100), // century
+            BinaryToBCD(binaryDate.year % 100), // year
+            BinaryToBCD(binaryDate.month),
+            BinaryToBCD(binaryDate.day),
+            BinaryToBCD(binaryDate.hour),
+            BinaryToBCD(binaryDate.minute),
+            BinaryToBCD(binaryDate.second),
+            BinaryToBCD(binaryDate.week_day)
+        };
+    }
+
+    static u8 BCDToBinary(u8 value)
+    {
+        // Note: this will handle invalid BCDs (nybbles > 9) by just permitting each nybble to represent up to 15 of its place-value.
+        // e.g. a value `0xff` would be interpreted as (15 + 15 * 10) == 165.
+        u8 lower = value & 0xf;
+        u8 upper = ((value & 0xf0) >> 0x4) * 10;
+        int sum = lower + upper;
+        assert((u8)sum == sum);
+        return (u8)sum;
+    }
+
+    static BinaryDate BCDToBinary(BCDDate bcdDate)
+    {
+        u16 year = (BCDToBinary(bcdDate.century) << 8) | BCDToBinary(bcdDate.year);
+        return {
+            year,
+            BCDToBinary(bcdDate.month),
+            BCDToBinary(bcdDate.day),
+            BCDToBinary(bcdDate.hour),
+            BCDToBinary(bcdDate.minute),
+            BCDToBinary(bcdDate.second),
+            BCDToBinary(bcdDate.week_day)
+        };
+    }
+
+    static std::optional<std::array<u8, DirectoryEntry::Size>> LoadDirectoryEntry(std::string vmiPath, std::string& outError)
+    {
+        assert(stringEndsWith(vmiPath, ".vmi"));
+        auto file = std::unique_ptr<hostfs::File>(hostfs::storage().openFile(vmiPath, "rb"));
+        if (file == nullptr)
+        {
+            outError = strprintf(i18n::T("Could not open file %s"), vmiPath.c_str());
+            return std::nullopt;
+        }
+
+        if (file->size() != VMIInfo::Size)
+        {
+            outError = strprintf(i18n::T("VMI file is malformed: %s"), vmiPath.c_str());
+            return std::nullopt;
+        }
+
+        VMIInfo vmiInfo;
+        if (file->read(vmiInfo.data.data(), 1, vmiInfo.data.size()) != vmiInfo.data.size())
+        {
+            outError = strprintf(i18n::T("Failed to read file %s"), vmiPath.c_str());
+            return std::nullopt;
+        }
+
+        std::array<u8, DirectoryEntry::Size> buffer;
+        DirectoryEntry entryView(buffer.data());
+
+        FileMode mode = vmiInfo.GetFileMode();
+        bool isGame = mode & FileMode_Game;
+        entryView.SetFileType(isGame ? FileType::Game : FileType::Data);
+        entryView.SetFileCopyProtection((mode & FileMode_CopyProtected) ? FileCopyProtection::CopyProtected : FileCopyProtection::NotCopyProtected);
+        entryView.SetStartFAT(0); // A meaningful value is only used once the entry is stored in a VMU file system
+        memcpy(entryView.GetRawFilename(), vmiInfo.GetRawVMUFileName(), DirectoryEntry::FilenameLength);
+        entryView.SetDate(BinaryToBCD(vmiInfo.GetCreationTime()));
+
+        // Round up to nearest block. e.g. if size were between 513-1024 we would want to use 2 512-byte blocks for it.
+        entryView.SetSizeInBlocks((vmiInfo.GetVMSFileSize() + BlockSize - 1) / BlockSize);
+
+        // Note: if the vms doesn't match this convention, then we have no way of really knowing where its header is.
+        entryView.SetVMSHeaderBlockOffset(isGame ? 1 : 0);
+
+        return buffer;
+    }
+
+    std::optional<DirectoryEntry> VMSFile::GetDirectoryEntry(std::string &outError)
+    {
+        if (lazyDirEntryContent == std::nullopt && lazyDirEntryError.empty())
+        {
+            assert(stringEndsWith(vmsPath, ".vms"));
+            std::string vmiPath = vmsPath;
+            vmiPath.back() = vmiPath.back() == 'S' ? 'S' : 'i';
+            lazyDirEntryContent = LoadDirectoryEntry(vmiPath, lazyDirEntryError);
+        }
+
+        outError = lazyDirEntryError;
+        return DirectoryEntry(lazyDirEntryContent->data());
     }
     // end class VMSFile
 
     // begin class VMSData
     bool VMSData::Reader::MoveNext()
     {
-        if (vmsData->dataSource.index() == 0)
+        if (std::holds_alternative<VMSData::VMUSource>(vmsData->dataSource))
         {
-            FileSystem* fileSystem = std::get<0>(vmsData->dataSource);
+            VMSData::VMUSource vmuSource = std::get<VMSData::VMUSource>(vmsData->dataSource);
+            FileSystem* fileSystem = vmuSource.fileSystem;
             std::optional<FATBlock> fatBlock = fileSystem->GetFATBlock();
             if (!fatBlock.has_value())
                 return false;
@@ -119,10 +230,23 @@ namespace vmufs
             return true;
         }
 
-        assert(vmsData->dataSource.index() == 1);
-        u16 nextBlockID = currentBlockID + 1;
-        if (nextBlockID >= vmsData->blocksCount)
+        VMSFile* vmsFile = std::get<VMSFile*>(vmsData->dataSource);
+        std::string error;
+        std::optional<DirectoryEntry> entry = vmsFile->GetDirectoryEntry(error);
+        if (!entry.has_value())
+        {
+            // TODO2: propagate out?
+            WARN_LOG(INPUT, i18n::T("VMS load error: %s"), error.c_str());
             return false;
+        }
+
+        u16 nextBlockID = currentBlockID + 1;
+        if (nextBlockID >= entry->GetSizeInBlocks())
+        {
+            // TODO2: propagate out?
+            WARN_LOG(INPUT, i18n::T("VMS load error: %s"), error.c_str());
+            return false;
+        }
 
         currentBlockID = nextBlockID;
         return true;
@@ -130,15 +254,15 @@ namespace vmufs
 
     u8* VMSData::Reader::GetCurrentBlock()
     {
-        if (vmsData->dataSource.index() == 0)
+        if (std::holds_alternative<VMUSource>(vmsData->dataSource))
         {
-            FileSystem* fileSystem = std::get<0>(vmsData->dataSource);
-            return fileSystem->GetBlock(currentBlockID);
+            VMUSource vmuSource = std::get<VMUSource>(vmsData->dataSource);
+            return vmuSource.fileSystem->GetBlock(currentBlockID);
         }
 
         VMSFile* vmsFile = std::get<1>(vmsData->dataSource);
         std::string error;
-        u8* content = vmsFile->GetContentInternal(error);
+        u8* content = vmsFile->GetContent(error);
         if (content == nullptr)
         {
             // TODO2: propagate out?
@@ -148,28 +272,45 @@ namespace vmufs
 
         return &content[currentBlockID * BlockSize];
     }
-    // end class VMSData
 
-    // begin class VMSHeader
-    u8* VMSHeader::GetRawVMUDescription() { return &firstBlock[Offset_VMUDescription]; }
-
-    std::string VMSHeader::GetVMUDescription()
+    std::optional<DirectoryEntry> VMSData::GetDirectoryEntry()
     {
-        u8* rawVMUDescription = GetRawVMUDescription();
-        int len = strnlen((const char*)rawVMUDescription, VMUDescriptionLength);
-        return std::string(rawVMUDescription, &rawVMUDescription[len]);
+        if (std::holds_alternative<VMUSource>(dataSource))
+        {
+            return std::get<VMUSource>(dataSource).directoryEntry;
+        }
+
+        VMSFile* vmsFile = std::get<VMSFile*>(dataSource);
+        std::string error;
+        std::optional<DirectoryEntry> entry = vmsFile->GetDirectoryEntry(error);
+
+        if (entry == std::nullopt)
+        {
+            // TODO2: propagate out?
+            WARN_LOG(INPUT, i18n::T("VMS load error: %s"), error.c_str());
+        }
+        return entry;
     }
 
-    u8* VMSHeader::GetRawDreamcastDescription() { return &firstBlock[Offset_DreamcastDescription]; }
-
-    std::string VMSHeader::GetDreamcastDescription()
+    std::optional<VMSHeader> VMSData::GetHeader()
     {
-        u8* rawDreamcastDescription = GetRawDreamcastDescription();
-        int len = strnlen((const char*)rawDreamcastDescription, DreamcastDescriptionLength);
-        return std::string(rawDreamcastDescription, &rawDreamcastDescription[len]);
-    }
+        std::optional<DirectoryEntry> entry = GetDirectoryEntry();
+        if (entry == std::nullopt)
+            return std::nullopt;
 
-    u16* VMSHeader::GetRawPalette() { return (u16*)&firstBlock[Offset_Palette]; }
+        VMSData::Reader reader = GetReader();
+        for (int i = 0; i < entry->GetVMSHeaderBlockOffset(); i++)
+        {
+            if (!reader.MoveNext());
+                return std::nullopt;
+        }
+
+        u8* block = reader.GetCurrentBlock();
+        if (block == nullptr)
+            return std::nullopt;
+
+        return VMSHeader(block);
+    }
 
 	void readIconDataSegment(u32* dest, u8* sourceIconData, int length, std::array<u32, VMSHeader::PaletteLength>& palette)
 	{
@@ -183,23 +324,36 @@ namespace vmufs
         }
 	}
 
-	u16 VMSHeader::GetIconCount() { return readUInt16LittleEndian(&firstBlock[Offset_IconCount]); }
-
-	u16 VMSHeader::GetAnimationSpeed() { return readUInt16LittleEndian(&firstBlock[Offset_AnimationSpeed]); }
-
-    std::optional<std::array<u32, VMSHeader::IconSizePixels>> VMSHeader::ReadIconData()
+    std::optional<std::array<u32, VMSData::IconSizePixels>> VMSData::ReadIconData()
     {
         // https://github.com/OrangeFox86/Hollycast/issues/111
         // ICONDATA_VMS icons are not displaying properly, they need special handling.
-        verify(GetIconCount() >= 1);
-        u16* rawPalette = GetRawPalette();
-        std::array<u32, PaletteLength> palette{};
-        for (int i = 0; i < PaletteLength; i++)
+        std::optional<VMSHeader> header = GetHeader();
+        if (header == std::nullopt)
+            return std::nullopt;
+
+        verify(header->GetIconCount() >= 1);
+        u16* rawPalette = header->GetRawPalette();
+        std::array<u32, VMSHeader::PaletteLength> palette{};
+        for (int i = 0; i < VMSHeader::PaletteLength; i++)
             palette.at(i) = Unpacker4444_32<RGBAPacker>::unpack(rawPalette[i]);
 
+		// Source data is stored as bytes with 4 bits per pixel. Destination is one array element per pixel.
+		static constexpr int firstChunkSourceSize = BlockSize - VMSHeader::Size;
+		static constexpr int firstChunkDestSize = firstChunkSourceSize * 2;
+
+        std::optional<DirectoryEntry> directoryEntry = GetDirectoryEntry();
+        if (directoryEntry == std::nullopt)
+            return std::nullopt;
+
+        VMSData::Reader vmsReader = GetReader();
+        for (int i = 0; i < directoryEntry->GetVMSHeaderBlockOffset(); i++)
+        {
+            if (!vmsReader.MoveNext())
+                return std::nullopt;
+        }
+
 		// A single icon is split across multiple blocks.
-		// Blocks may not be contiguous in the VMU image, so we have to
-		// look in the FAT and get the successor block to read the last part of the icon.
 		// ┌──────────────────┐
 		// │ 0x0 VMS header   │
 		// │ 0x80 Icon 0      │
@@ -212,28 +366,40 @@ namespace vmufs
 		// │                  │
 		// │                  │
 		// └──────────────────┘
-		// Source data is stored as bytes with 4 bits per pixel. Destination is one array element per pixel.
-		static constexpr int firstChunkSourceSize = BlockSize - HeaderSize;
-		static constexpr int firstChunkDestSize = firstChunkSourceSize * 2;
         std::array<u32, IconSizePixels> dest;
-		readIconDataSegment(dest.data(), &firstBlock[HeaderSize], firstChunkSourceSize, palette);
-
-        // Scan past the blocks preceding the header, and past the first block of the header
-        auto vmsReader = vmsData.GetReader();
-        for (int i = 0; i < headerBlockOffset + 1; i++)
-        {
-            if (!vmsReader.MoveNext())
-                return std::nullopt;
-        }
-
-
-        u8* nextBlock = vmsReader.GetCurrentBlock();
-        if (nextBlock == nullptr)
+		readIconDataSegment(dest.data(), &vmsReader.GetCurrentBlock()[VMSHeader::Size], firstChunkSourceSize, palette);
+        if (!vmsReader.MoveNext())
             return std::nullopt;
 
-		readIconDataSegment(&dest.at(firstChunkDestSize), nextBlock, HeaderSize, palette);
+		readIconDataSegment(&dest.at(firstChunkDestSize), vmsReader.GetCurrentBlock(), VMSHeader::Size, palette);
         return dest;
     }
+    // end class VMSData
+
+    // begin class VMSHeader
+    u8* VMSHeader::GetRawVMUDescription() { return &data[Offset_VMUDescription]; }
+
+    std::string VMSHeader::GetVMUDescription()
+    {
+        u8* rawVMUDescription = GetRawVMUDescription();
+        int len = strnlen((const char*)rawVMUDescription, VMUDescriptionLength);
+        return std::string(rawVMUDescription, &rawVMUDescription[len]);
+    }
+
+    u8* VMSHeader::GetRawDreamcastDescription() { return &data[Offset_DreamcastDescription]; }
+
+    std::string VMSHeader::GetDreamcastDescription()
+    {
+        u8* rawDreamcastDescription = GetRawDreamcastDescription();
+        int len = strnlen((const char*)rawDreamcastDescription, DreamcastDescriptionLength);
+        return std::string(rawDreamcastDescription, &rawDreamcastDescription[len]);
+    }
+
+    u16* VMSHeader::GetRawPalette() { return (u16*)&data[Offset_Palette]; }
+
+	u16 VMSHeader::GetIconCount() { return readUInt16LittleEndian(&data[Offset_IconCount]); }
+
+	u16 VMSHeader::GetAnimationSpeed() { return readUInt16LittleEndian(&data[Offset_AnimationSpeed]); }
     // end class VMSHeader
 
     // begin class DirectoryEntry
@@ -275,10 +441,18 @@ namespace vmufs
         return *datePtr;
     }
 
+    void DirectoryEntry::SetDate(BCDDate date)
+    {
+        // Note: this is only fine because all the fields of BCDDate are bytes (no endianness concern).
+        BCDDate* datePtr = (BCDDate*)GetRawDate();
+        *datePtr = date;
+    }
+
     u16 DirectoryEntry::GetSizeInBlocks() { return readUInt16LittleEndian(&data[Offset_SizeInBlocks]); }
     void DirectoryEntry::SetSizeInBlocks(u16 value) { writeUInt16LittleEndian(&data[Offset_SizeInBlocks], value); }
 
     u16 DirectoryEntry::GetVMSHeaderBlockOffset() { return readUInt16LittleEndian(&data[Offset_VMSHeaderBlockOffset]); }
+    void DirectoryEntry::SetVMSHeaderBlockOffset(u16 value) { writeUInt16LittleEndian(&data[Offset_VMSHeaderBlockOffset], value); }
     // end class DirectoryEntry
 
     // begin class FATBlock
@@ -374,27 +548,14 @@ namespace vmufs
 
     VMSData FileSystem::GetVMSData(DirectoryEntry entry)
     {
-        return VMSData(this, entry.GetStartFAT(), entry.GetSizeInBlocks());
+        return VMSData(this, entry);
     }
 
     std::optional<VMSHeader> FileSystem::GetVMSHeader(DirectoryEntry entry)
     {
-        // Note: it's functionally required, that a data file has offset 0, and a game file has offset 1.
-        // vmi files don't store this value, so otherwise it would be impossible to round trip to vmi+vms and back.
-        // If this expectation is violated, we could consider displaying an error instead of crashing. But it's a rare case.
-        u16 headerBlockOffset = entry.GetVMSHeaderBlockOffset();
-        u16 expectedOffset = entry.GetFileType() == FileType::Game ? 1 : 0;
-        verify(headerBlockOffset == expectedOffset);
-        // https://vmudev.net/filesystem.html#fs_dir
-        // The docs don't make it clear whether the offset is in terms of number of 'GetSuccessor()' indirections in the FAT,
-        // or if it is literally an offset to the value of the block ID.
-        // In practice there is no difference in well formed VMUs, because only game files can have nonzero offset, and game files must be contiguous.
-        u16 blockID = entry.GetStartFAT() + headerBlockOffset;
-        u8* firstBlock = GetBlock(blockID);
-        if (firstBlock == nullptr)
-            return std::nullopt;
-
-        return VMSHeader(firstBlock, GetVMSData(entry), headerBlockOffset);
+        // TODO2: remove and just expose GetVMSData on FileSystem?
+        VMSData vmsData = GetVMSData(entry);
+        return vmsData.GetHeader();
     }
 
     DirectoryTable FileSystem::GetDirectoryTable() { return DirectoryTable(this); }
@@ -496,16 +657,16 @@ namespace vmufs
         return DirectoryTable::Iterator(fileSystem, EndIndex);
     }
 
-    std::vector<DirectoryEntry> DirectoryTable::GetFiles()
+    std::vector<VMSData> DirectoryTable::GetFiles()
     {
-        std::vector<DirectoryEntry> result;
+        std::vector<VMSData> result;
         for (auto entry : *this)
         {
             if (entry == std::nullopt)
-                return std::vector<DirectoryEntry>{}; // Block read failed, just bail out entirely.
+                return std::vector<VMSData>{}; // Block read failed, just bail out entirely.
 
             if (entry->GetFileType() != FileType::None)
-                result.push_back(*entry);
+                result.push_back(fileSystem->GetVMSData(*entry));
         }
 
         return result;
@@ -547,9 +708,17 @@ namespace vmufs
     u8* VMIInfo::GetRawCreationTime() { return &data[CreationTimeOffset]; }
     BinaryDate VMIInfo::GetCreationTime()
     {
-        // Note: this is only fine because all the fields of BinaryDate are bytes (no endianness concern).
-        BinaryDate* datePtr = (BinaryDate*)GetRawCreationTime();
-        return *datePtr;
+        u8* rawCreationTime = GetRawCreationTime();
+        u16 year = readUInt16LittleEndian(&rawCreationTime[0]);
+        return {
+            year,
+            rawCreationTime[2], // month
+            rawCreationTime[3], // day
+            rawCreationTime[4], // hour
+            rawCreationTime[5], // minute
+            rawCreationTime[6], // second
+            rawCreationTime[7], // week_day
+        };
     }
 
     u16 VMIInfo::GetVersion() { return readUInt16LittleEndian(&data[VersionOffset]); }

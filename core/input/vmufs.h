@@ -30,6 +30,7 @@
 #include "hw/maple/maple_devs.h"
 #include "hw/maple/maple_if.h"
 #include "types.h"
+#include "stdclass.h"
 
 namespace vmufs
 {
@@ -38,9 +39,9 @@ namespace vmufs
     // - Other classes are thin wrappers around the FileSystem or aforementioned pointers. They can be passed by value if desired.
     // - Other class methods allow interpreting the data. Conversion is performed "on demand".
 
-    class VMSData;
     class VMSHeader;
     class DirectoryEntry;
+    class VMSData;
     class FATBlock;
     class RootBlock;
     class DirectoryTable;
@@ -133,85 +134,19 @@ namespace vmufs
     static constexpr u16 FAT_Unallocated = 0xfffc;
     static constexpr u16 FAT_LastInFile = 0xfffa;
 
-    // Lazy wrapper around a .vms file on disk.
-    class VMSFile
-    {
-    private:
-        std::unique_ptr<u8[]> lazyFileContent;
-        std::string lazyErrorMessage;
-
-    public:
-        const std::string path;
-        const std::string name;
-        // File size in bytes
-        const size_t size;
-
-        VMSFile(std::string path, std::string name, size_t size) : path(path), name(name), size(size) {}
-
-        u8* GetContentInternal(std::string& outError);
-        VMSData GetVMSData();
-    };
-
-    // Provides access to a VMS data stream,
-    // which may come from either a VMU device or a .vms file on disk.
-    class VMSData
-    {
-        const std::variant<FileSystem*, VMSFile*> dataSource;
-        const u16 firstBlockID;
-        const u16 blocksCount;
-    public:
-        VMSData(std::variant<FileSystem*, VMSFile*> dataSource, u16 firstBlockID, u16 blocksCount)
-            : dataSource(dataSource), firstBlockID(firstBlockID), blocksCount(blocksCount) {}
-
-        class Reader
-        {
-            friend VMSData;
-
-            VMSData* vmsData;
-            u16 currentBlockID;
-            Reader(VMSData* vmsData, u16 firstBlockID) : vmsData(vmsData), currentBlockID(firstBlockID) {}
-
-        public:
-            // If there is a next block, advances the reader to it and returns true. Otherwise, returns false.
-            bool MoveNext();
-            // Get pointer to current block. Can be nullptr on a failed read.
-            // Valid to use if either MoveNext has not been called yet,
-            // or, the most recent call to MoveNext returned true.
-            u8* GetCurrentBlock();
-        };
-
-        // Gets a reader positioned on the first block of the VMS data.
-        u16 GetBlocksCount() { return blocksCount; }
-        Reader GetReader() { return Reader(this, firstBlockID); }
-    };
-
     // https://vmudev.net/formats.html#formats_vms_header
-    // TODO2: currently feels like this is mixing responsibilities in a clunky way
-    // Would rather this were just a view over the 1st 128 bytes of the header
-    // VMSData instead could hold the helper for reading the n'th icon.
+    // View over the 128-byte VMS header.
     class VMSHeader
     {
-        u8* const firstBlock;
-        VMSData vmsData;
-        const u16 headerBlockOffset;
+        u8* const data;
 public:
-        VMSHeader(u8* firstBlock, VMSData vmsData, u16 headerBlockOffset) : firstBlock(firstBlock), vmsData(vmsData), headerBlockOffset(headerBlockOffset) {}
+        // Create from a pointer to VMS header data.
+        VMSHeader(u8* data) : data(data) {}
 
-        static constexpr int HeaderSize = 0x80;
-        static constexpr int IconSizeBytes = 0x200; // Size of a single icon bitmap. (4 bits per pixel)
-        static constexpr int IconSizePixels = IconSizeBytes * 2;
+        static constexpr int Size = 0x80;
+
         static constexpr int PaletteLengthBytes = 0x20;
         static constexpr int PaletteLength = 0x10;
-
-        u16 GetSizeInBlocks() { return vmsData.GetBlocksCount(); }
-
-        std::string GetVMUDescription();
-        std::string GetDreamcastDescription();
-        u16 GetIconCount();
-        u16 GetAnimationSpeed();
-        // Write 32x32 icon to 32-bit RGBA buffer
-        std::optional<std::array<u32, IconSizePixels>> ReadIconData();
-private:
         static constexpr int Offset_VMUDescription = 0;
         static constexpr int VMUDescriptionLength = 0x10;
         static constexpr int Offset_DreamcastDescription = 0x10;
@@ -223,6 +158,11 @@ private:
         static constexpr int Offset_CRC = 0x46;
         static constexpr int Offset_DataBytes = 0x48;
         static constexpr int Offset_Palette = 0x60;
+
+        std::string GetVMUDescription();
+        std::string GetDreamcastDescription();
+        u16 GetIconCount();
+        u16 GetAnimationSpeed();
 
         u8* GetRawVMUDescription();
         u8* GetRawDreamcastDescription();
@@ -241,7 +181,8 @@ private:
     // A date in binary.
     struct BinaryDate
     {
-        u8 century, year, month, day, hour, minute, second;
+        u16 year;
+        u8 month, day, hour, minute, second;
         // 0=Mon thru 6=Sun
         u8 week_day;
     };
@@ -255,27 +196,6 @@ public:
 
         static constexpr int Size = 0x20; // 32
 
-        FileType GetFileType();
-        void SetFileType(FileType value);
-
-        std::string GetFileTypeString();
-
-        FileCopyProtection GetFileCopyProtection();
-        void SetFileCopyProtection(FileCopyProtection value);
-
-        u16 GetStartFAT();
-        void SetStartFAT(u16 value);
-
-        std::string GetFilename();
-
-        BCDDate GetDate();
-
-        u16 GetSizeInBlocks();
-        void SetSizeInBlocks(u16 value);
-
-        // Note: this is generally 0 for data files, 1 for game files.
-        u16 GetVMSHeaderBlockOffset();
-private:
         static constexpr int Offset_FileType = 0;
         static constexpr int Offset_CopyProtection = 1;
         static constexpr int Offset_StartFAT = 2;
@@ -289,8 +209,115 @@ private:
         static constexpr int Offset_SizeInBlocks = 0x18;
         static constexpr int Offset_VMSHeaderBlockOffset = 0x1a;
 
+        FileType GetFileType();
+        void SetFileType(FileType value);
+
+        std::string GetFileTypeString();
+
+        FileCopyProtection GetFileCopyProtection();
+        void SetFileCopyProtection(FileCopyProtection value);
+
+        u16 GetStartFAT();
+        void SetStartFAT(u16 value);
+
         u8* GetRawFilename();
+        std::string GetFilename();
+
+        BCDDate GetDate();
+        void SetDate(BCDDate date);
+
+        u16 GetSizeInBlocks();
+        void SetSizeInBlocks(u16 value);
+
+        // Note: this is generally 0 for data files, 1 for game files.
+        u16 GetVMSHeaderBlockOffset();
+        void SetVMSHeaderBlockOffset(u16 value);
+
+    private:
         u8* GetRawDate();
+    };
+
+    // Represents a .vmi+.vms file on disk.
+    // Lazy-initializes and owns storage of the file contents.
+    class VMSFile
+    {
+        friend VMSData;
+
+        std::unique_ptr<u8[]> lazyFileContent;
+        std::string lazyFileError;
+        u8* GetContent(std::string& outError);
+
+        std::optional<std::array<u8, DirectoryEntry::Size>> lazyDirEntryContent;
+        std::string lazyDirEntryError;
+
+        // The .vmi contents are converted to directory entry at an early stage.
+        std::optional<DirectoryEntry> GetDirectoryEntry(std::string& outError);
+
+    public:
+        // Path to the .vms file.
+        const std::string vmsPath;
+
+        VMSFile(std::string vmsPath) : vmsPath(vmsPath)
+        {
+            verify(stringEndsWith(vmsPath, ".vms"));
+        }
+
+        // Preferred public interface for accessing the vms content and directory entry.
+        VMSData GetVMSData();
+    };
+
+    // Provides uniform access to a vms file and directory entry.
+    // Does not own the backing data; consumer is responsible for keeping the 'dataSource' live while in use.
+    class VMSData
+    {
+        class VMUSource
+        {
+        public:
+            FileSystem* fileSystem;
+            DirectoryEntry directoryEntry;
+        };
+
+        const std::variant<VMUSource, VMSFile*> dataSource;
+
+    public:
+        VMSData(FileSystem* fileSystem, DirectoryEntry directoryEntry) : dataSource(VMUSource{ fileSystem, directoryEntry }) {}
+        VMSData(VMSFile* vmsFile) : dataSource(vmsFile) {}
+
+        class Reader
+        {
+            VMSData* vmsData;
+            u16 currentBlockID;
+
+            static u16 CalcInitialBlockID(VMSData* vmsData)
+            {
+                if (auto entry = vmsData->GetDirectoryEntry(); entry.has_value())
+                    return entry->GetStartFAT();
+
+                // GetCurrentBlock() is expected to return nullptr in this case
+                return FAT_LastInFile;
+            }
+
+        public:
+            Reader(VMSData* vmsData) : vmsData(vmsData), currentBlockID(CalcInitialBlockID(vmsData)) {}
+
+            // If there is a next block, advances the reader to it and returns true. Otherwise, returns false.
+            bool MoveNext();
+            // Get pointer to current block. Can be nullptr on a failed read.
+            // Valid to use if either MoveNext has not been called yet,
+            // or, the most recent call to MoveNext returned true.
+            u8* GetCurrentBlock();
+        };
+
+        // Gets a reader positioned on the first block of the VMS data.
+        Reader GetReader() { return Reader(this); }
+
+        std::optional<DirectoryEntry> GetDirectoryEntry();
+        std::optional<VMSHeader> GetHeader();
+
+        static constexpr int IconSizeBytes = 0x200; // Size of a single icon bitmap. (4 bits per pixel)
+        static constexpr int IconSizePixels = IconSizeBytes * 2;
+        // Write 32x32 icon to 32-bit RGBA buffer
+        std::optional<std::array<u32, IconSizePixels>> ReadIconData();
     };
 
     // View over the FAT block.
@@ -376,13 +403,14 @@ public:
         Iterator begin();
         Iterator end();
 
-        std::vector<DirectoryEntry> GetFiles();
+        std::vector<VMSData> GetFiles();
     };
 
-    enum class FileMode : u16
+    // This is a flags enum. Therefore it is not declared using enum class.
+    enum FileMode : u16
     {
-        CopyProtected = 1,
-        Game = 2,
+        FileMode_CopyProtected = 1,
+        FileMode_Game = 2,
     };
 
     // https://vmudev.net/formats.html#formats_vmi
