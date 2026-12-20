@@ -1494,7 +1494,7 @@ bool VariableHeightButton(const char *label, ImVec2 size)
     float width = size.x;
     const WrappedText wrappedText = calculateWrappedText(label, width, size.y);
 
-    // Draw the button without a label, using a hidden ID to avoid conflicts with other buttons with the same label
+    // Draw the button without a label but use the label to form its unique ID
     ImGui::PushID(label);
     const bool clicked = ImGui::Button("##btn", wrappedText.size);
     ImGui::PopID();
