@@ -1077,7 +1077,6 @@ class VMSListPopup
 
 			if (stringEndsWith(fileInfo.path, ".vms"))
 			{
-				// TODO2: listContent call itself is not populating 'size'. Why?
 				result.vmis.push_back(vmufs::VMSFile(fileInfo.path));
 			}
 		}
