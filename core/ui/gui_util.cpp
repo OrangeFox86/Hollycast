@@ -32,6 +32,7 @@
 #include "imgui_stdlib.h"
 #include "stdclass.h"
 #include "rend/osd.h"
+#include <nowide/utf/utf.hpp>
 #include <stb_image.h>
 
 #include <algorithm>
@@ -41,6 +42,7 @@
 #include <filesystem>
 #include <future>
 #include <string>
+#include <string_view>
 #include <vector>
 #include "IconsFontAwesome6.h"
 
@@ -1407,50 +1409,110 @@ void endFrame()
 	EndGroup();
 }
 
+struct WrappedText
+{
+    //! Contains each line of the wrapped text
+    std::vector<std::string_view> lines = {};
+    //! The size of the wrapped text block including padding
+    ImVec2 size = {};
+    //! The vertical offset to visibly center the text within the block
+    float topOffset = 0.0f;
+    //! The font size used for the wrapped text
+    float fontSize = 0.0f;
+};
+
+WrappedText calculateWrappedText(const char *label, float width, float minHeight = 0.0f)
+{
+    // Trim beginning of the string
+    while (std::isspace(*label)) {
+        ++label;
+    }
+    const char *end = label + std::strlen(label);
+    // Trim trailing whitespace
+    while (end > label && std::isspace(end[-1])) {
+        --end;
+    }
+
+    const ImGuiStyle &style = ImGui::GetStyle();
+    const float wrapWidth = std::max(1.0f, width - style.FramePadding.x * 2);
+    ImFont *font = ImGui::GetFont();
+    const float fontSize = ImGui::GetFontSize();
+    ImFontBaked *baked = font->GetFontBaked(fontSize);
+    const float glyphScale = fontSize / baked->Size;
+    std::vector<std::string_view> lines;
+    float inkTop = FLT_MAX;
+    float inkBottom = -FLT_MAX;
+    for (const char *line = label; line < end;)
+    {
+        const char *next = font->CalcWordWrapPosition(fontSize, line, end, wrapWidth);
+        const char *lineEnd = next;
+        while (lineEnd > line && std::isspace(lineEnd[-1])) {
+            --lineEnd;
+        }
+        const float lineY = lines.size() * fontSize;
+        lines.push_back(std::string_view(line, lineEnd - line));
+
+        // Loop character-by-character to calculate inkTop and inkBottom
+        for (const char *p = line; p < lineEnd;)
+        {
+            // Decode the next UTF-8 character
+            auto codepoint = nowide::utf::utf_traits<char>::decode(p, lineEnd);
+            if (codepoint == nowide::utf::illegal || codepoint == nowide::utf::incomplete) {
+                codepoint = IM_UNICODE_CODEPOINT_INVALID;
+            }
+            const ImFontGlyph *glyph = baked->FindGlyph(static_cast<ImWchar>(codepoint));
+            if (glyph != nullptr && glyph->Visible)
+            {
+                inkTop = std::min(inkTop, lineY + glyph->Y0 * glyphScale);
+                inkBottom = std::max(inkBottom, lineY + glyph->Y1 * glyphScale);
+            }
+        }
+
+        line = next;
+        while (line < end && std::isspace(*line)) {
+            ++line;
+        }
+    }
+
+    if (inkTop > inkBottom) {
+        // No visible glyphs were found, set inkTop and inkBottom to 0 to avoid negative height
+        inkTop = inkBottom = 0;
+    }
+
+    const float inkHeight = inkBottom - inkTop;
+    const float textHeight = std::max(ImGui::CalcTextSize(label, nullptr, false, wrapWidth).y, inkHeight);
+    WrappedText result;
+    result.lines = std::move(lines);
+    result.size = ImVec2(width, std::max(textHeight + style.FramePadding.y * 2, minHeight));
+    result.topOffset = gui_centerIn(result.size.y, inkHeight) - inkTop;
+    result.fontSize = fontSize;
+    return result;
+}
+
 bool VariableHeightButton(const char *label, ImVec2 size)
 {
     float width = size.x;
-    float minHeight = size.y;
-
-    // Calculate the height required for the text, considering word wrapping and padding
-    const ImGuiStyle &style = ImGui::GetStyle();
-    const float wrapWidth = std::max(1.f, width - style.FramePadding.x * 2);
-    const float textHeight = ImGui::CalcTextSize(label, nullptr, false, wrapWidth).y;
-    const float height = std::max(minHeight, textHeight + style.FramePadding.y * 2);
+    const WrappedText wrappedText = calculateWrappedText(label, width, size.y);
 
     // Draw the button without a label, using a hidden ID to avoid conflicts with other buttons with the same label
     ImGui::PushID(label);
-    const bool clicked = ImGui::Button("##btn", ImVec2(width, height));
+    const bool clicked = ImGui::Button("##btn", wrappedText.size);
     ImGui::PopID();
 
     // Cache current UI state
     const ImVec2 min = ImGui::GetItemRectMin();
     const ImVec2 max = ImGui::GetItemRectMax();
-    ImFont *font = ImGui::GetFont();
-    const float fontSize = ImGui::GetFontSize();
-    const char *end = label + std::strlen(label);
     ImDrawList *dl = ImGui::GetWindowDrawList();
     const ImU32 col = ImGui::GetColorU32(ImGuiCol_Text);
 
     // Draw the label text centered within the button's rectangle, handling word wrapping and multiline text
     dl->PushClipRect(min, max, true);
-    float y = std::floor(min.y + gui_centerIn(height, textHeight));
-    for (const char *line = label; line < end;)
+    float y = min.y + wrappedText.topOffset;
+    for (const std::string_view& line : wrappedText.lines)
     {
-        const char *next = font->CalcWordWrapPosition(fontSize, line, end, wrapWidth);
-        const char *lineEnd = next;
-        while (lineEnd > line && std::isspace(lineEnd[-1]))
-            --lineEnd;
-
-        const float lineWidth = ImGui::CalcTextSize(line, lineEnd).x;
-        dl->AddText(ImVec2(min.x + gui_centerIn(width, lineWidth), y), col, line, lineEnd);
-        y += fontSize;
-
-        line = next;
-        while (line < end && (*line == ' ' || *line == '\t'))
-            ++line;
-        if (line < end && *line == '\n')
-            ++line;
+        const float lineWidth = ImGui::CalcTextSize(line.data(), line.data() + line.size()).x;
+        dl->AddText(ImVec2(min.x + gui_centerIn(width, lineWidth), y), col, line.data(), line.data() + line.size());
+        y += wrappedText.fontSize;
     }
     dl->PopClipRect();
 
