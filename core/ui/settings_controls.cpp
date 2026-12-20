@@ -1077,7 +1077,6 @@ class VMSListPopup
 
 			if (stringEndsWith(fileInfo.path, ".vms"))
 			{
-				// TODO2: listContent call itself is not populating 'size'. Why?
 				result.vmis.push_back(vmufs::VMSFile(fileInfo.path));
 			}
 		}
@@ -1136,10 +1135,16 @@ public:
 			RenderNode(childNode);
 		}
 
+		bool first = true;
 		for (auto& vmsFile : node.vmis)
 		{
 			if (!vmsFile.GetVMSData().GetDirectoryEntry().has_value())
 				continue;
+
+			if (!first)
+				gui_FlowLine(vmsFileButtonWidth());
+
+			first = false;
 
 			bool hovered;
 			RenderVmsFileIcon(vmsFile.GetVMSData(), textureIDs, hovered);
@@ -1295,12 +1300,8 @@ private:
 		{
 			assert(vmsData.GetDirectoryEntry().has_value());
 			if (!first)
-			{
-				ImGui::SameLine();
-				// Flow to new line if not enough space
-				if (ImGui::GetContentRegionAvail().x <= vmsFileButtonWidth() + ImGui::GetStyle().ItemSpacing.x)
-					ImGui::NewLine();
-			}
+				gui_FlowLine(vmsFileButtonWidth());
+
 			first = false;
 
 			bool hovered;

@@ -49,6 +49,9 @@ void ShowHelpMarker(const char* desc);
 float gui_centerIn(float containerSize, float itemSize);
 ImVec2 gui_centerIn(ImVec2 containerSize, ImVec2 itemSize);
 
+// Render the next item on the same line, only if at least 'nextItemWidth' space is available.
+void gui_FlowLine(float nextItemWidth);
+
 // Renders a checkbox with optional help text as a single row.
 bool CheckboxRow(const char* name, bool* value, const char* help = nullptr);
 

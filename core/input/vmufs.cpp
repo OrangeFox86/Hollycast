@@ -202,7 +202,7 @@ namespace vmufs
         {
             assert(stringEndsWith(vmsPath, ".vms"));
             std::string vmiPath = vmsPath;
-            vmiPath.back() = vmiPath.back() == 'S' ? 'S' : 'i';
+            vmiPath.back() = vmiPath.back() == 'S' ? 'I' : 'i'; // cheesy way of changing the file extension to vmi
             lazyDirEntryContent = LoadDirectoryEntry(vmiPath, lazyDirEntryError);
         }
 
