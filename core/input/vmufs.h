@@ -171,6 +171,7 @@ public:
     };
 
     // A date in binary-coded decimal (BCD).
+    // BCD is 4 bits per decimal digit, so each u8 has range 0-99.
     struct BCDDate
     {
         u8 century, year, month, day, hour, minute, second;

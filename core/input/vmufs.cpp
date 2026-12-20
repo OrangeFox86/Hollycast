@@ -395,6 +395,8 @@ namespace vmufs
         return std::string(rawDreamcastDescription, &rawDreamcastDescription[len]);
     }
 
+    // TODO2: This doesn't seem sound endianness-wise.
+    // Yes emu is not compiled for big-endian as far as we know but it's a line I'm trying to hold in this layer
     u16* VMSHeader::GetRawPalette() { return (u16*)&data[Offset_Palette]; }
 
 	u16 VMSHeader::GetIconCount() { return readUInt16LittleEndian(&data[Offset_IconCount]); }
