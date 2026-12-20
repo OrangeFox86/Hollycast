@@ -1,5 +1,6 @@
 /*
 	Copyright 2025 flyinghead
+	Portions Copyright 2026 The Hollycast Authors
 
 	This file is part of Flycast.
 
@@ -359,7 +360,7 @@ void gui_display_settings_header(ImVec2 normal_padding)
 	ImGui::PushFont(settingsTitleFont, 0.0f);
 
 	auto availableWidth = ImGui::GetContentRegionAvail().x;
-    if (ImGui::Button(T("Done"), ImVec2(availableWidth, uiScaled(30))))
+    if (VariableHeightButton(T("Done"), ImVec2(availableWidth, uiScaled(30))))
     {
     	if (uiUserScaleUpdated)
     	{
@@ -376,7 +377,7 @@ void gui_display_settings_header(ImVec2 normal_padding)
 	{
 		if (config::Settings::instance().hasPerGameConfig())
 		{
-			if (ImGui::Button(T("Delete Game Config"), ImVec2(availableWidth, uiScaled(30))))
+			if (VariableHeightButton(T("Delete Game Config"), ImVec2(availableWidth, uiScaled(30))))
 			{
 				config::Settings::instance().setPerGameConfig(false);
 				config::Settings::instance().load(false);
@@ -385,7 +386,7 @@ void gui_display_settings_header(ImVec2 normal_padding)
 		}
 		else
 		{
-			if (ImGui::Button(T("Make Game Config"), ImVec2(availableWidth, uiScaled(30))))
+			if (VariableHeightButton(T("Make Game Config"), ImVec2(availableWidth, uiScaled(30))))
 				config::Settings::instance().setPerGameConfig(true);
 		}
 	}
@@ -396,8 +397,11 @@ void gui_display_settings_header(ImVec2 normal_padding)
 	ImGui::PopFont();
 }
 
-static const float settingsTabBarWidth = 155.0f;
-static const float settingsMaxContentWidth = 610.0f;
+// Width of left panel (tab bar) in the settings dialog
+static const float settingsTabBarWidth = 160.0f;
+// Maximum width of the content area in the settings dialog
+static const float settingsMaxContentWidth = 680.0f;
+// Maximum width of the entire settings dialog (excess area for settings content is padded)
 static const float settingsMaxDialogWidth = 1350.0f;
 static VerticalTabBar settingsTabBar(settingsTabBarWidth, settingsMaxContentWidth);
 static bool settingsVisible = false;
@@ -427,7 +431,12 @@ class SettingsDialog
 {
 public:
 	SettingsDialog(VerticalTabBar& settingsTabBar, float maxDialogWidth) :
-		minSettingsWidth(settingsTabBar.TabBarWidth() + ImGui::GetStyle().ItemSpacing.x + settingsTabBar.MaxContentWidth()),
+		minFloatingWidth(
+			settingsTabBar.TabBarWidth() +
+			(ImGui::GetStyle().ItemSpacing.x * 3) + // 3: left, right, and between tab bar and content
+			settingsTabBar.MaxContentWidth() +
+			ImGui::GetStyle().ScrollbarSize
+		),
 		maxSettingsWidth(uiScaled(maxDialogWidth))
 	{}
 
@@ -439,7 +448,7 @@ public:
 		const float areaWidth = ImGui::GetIO().DisplaySize.x - insetLeft - insetRight;
 		const float areaHeight = ImGui::GetIO().DisplaySize.y - insetTop - insetBottom;
 		const float windowPadding = ImGui::GetStyle().WindowPadding.x * 2;
-		const float minWindowWidth = minSettingsWidth + windowPadding;
+		const float minWindowWidth = minFloatingWidth + windowPadding;
 		const float maxWindowWidth = maxSettingsWidth + windowPadding;
 		const float windowHeight = areaHeight - topBottomMargin;
 		// Float only when the minimum width fits; otherwise fill the whole area
@@ -489,7 +498,7 @@ public:
 	}
 
 private:
-	const float minSettingsWidth;
+	const float minFloatingWidth;
 	const float maxSettingsWidth;
 	bool popupVisible = false;
 };
