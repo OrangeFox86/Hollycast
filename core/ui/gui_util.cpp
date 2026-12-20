@@ -252,6 +252,13 @@ ImVec2 gui_centerIn(ImVec2 containerSize, ImVec2 itemSize)
 	return (containerSize - itemSize) / 2;
 }
 
+void gui_FlowLine(float nextItemWidth)
+{
+	ImGui::SameLine();
+	if (ImGui::GetContentRegionAvail().x <= nextItemWidth + ImGui::GetStyle().ItemSpacing.x)
+		ImGui::NewLine();
+}
+
 bool renderSelectable(const char* name, const char* help, bool selected, std::function<void(ImRect)> renderValue);
 
 bool CheckboxRow(const char* name, bool* value, const char* help)
