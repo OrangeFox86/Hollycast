@@ -1047,12 +1047,48 @@ static bool RenderVmsFileIcon(vmufs::VMSData vmsData, std::vector<std::string>& 
 	return clicked;
 }
 
+float HoveredVmsDescriptionHeight() { return uiScaled(100); }
+
+void RenderHoveredVmsFileDescription(std::optional<vmufs::VMSData> hoveredFile)
+{
+	if (!hoveredFile.has_value())
+		return;
+
+	auto entry = hoveredFile->GetDirectoryEntry();
+	auto header = hoveredFile->GetHeader();
+	if (!entry.has_value() || !header.has_value())
+		return;
+
+	ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
+	ImGui::TextUnformatted(header->GetDreamcastDescription().c_str());
+	ImGui::SameLine();
+	ImGui::TextUnformatted(entry->GetFileTypeString().c_str());
+
+	ImGui::TextUnformatted(entry->GetFilename().c_str());
+	ImGui::SameLine();
+	ImGui::TextUnformatted(header->GetVMUDescription().c_str());
+
+	vmufs::BCDDate dateBcd = entry->GetDate();
+	// MM/DD/YYYY HH:MM
+	ImGui::Text("%02x/%02x/%02x%02x %02x:%02x",
+		dateBcd.month,
+		dateBcd.day,
+		dateBcd.century,
+		dateBcd.year,
+		dateBcd.hour,
+		dateBcd.minute);
+	ImGui::SameLine();
+	ImGui::Text(T("%d Block(s)"), entry->GetSizeInBlocks());
+	ImGui::PopFont();
+}
+
 // Lists VMS files on disk.
 class VMSListPopup
 {
 	std::string baseDirectoryPath;
 	std::vector<std::string> textureIDs;
 	std::optional<VMSFolderNode> baseDirectoryNode;
+	std::optional<vmufs::VMSData> hoveredFile;
 	std::string errorMessage;
 
 	// Returns nullopt if no vms's exist under the subtree. Can also throw.
@@ -1084,6 +1120,13 @@ class VMSListPopup
 		if (result.subdirectories.empty() && result.vmis.empty())
 			return std::nullopt;
 
+		std::sort(result.subdirectories.begin(), result.subdirectories.end(), [](const VMSFolderNode& lhs, const VMSFolderNode& rhs){
+			return lhs.name < rhs.name;
+		});
+
+		std::sort(result.vmis.begin(), result.vmis.end(), [](const vmufs::VMSFile& lhs, const vmufs::VMSFile& rhs){
+			return lhs.VMSPath() < rhs.VMSPath();
+		});
 		return result;
 	}
 
@@ -1124,21 +1167,24 @@ public:
 		ImGui::OpenPopup(T("Import"));
 	}
 
-	void RenderNode(VMSFolderNode& node)
+	void RenderChildren(VMSFolderNode& node)
 	{
 		ImguiID id(node.path);
-		if (!ImGui::TreeNode(node.name.c_str()))
-			return;
 
 		for (auto& childNode : node.subdirectories)
 		{
-			RenderNode(childNode);
+			if (ImGui::TreeNode(childNode.name.c_str()))
+			{
+				RenderChildren(childNode);
+				ImGui::TreePop();
+			}
 		}
 
 		bool first = true;
 		for (auto& vmsFile : node.vmis)
 		{
-			if (!vmsFile.GetVMSData().GetDirectoryEntry().has_value())
+			auto vmsData = vmsFile.GetVMSData();
+			if (!vmsData.GetDirectoryEntry().has_value())
 				continue;
 
 			if (!first)
@@ -1147,16 +1193,16 @@ public:
 			first = false;
 
 			bool hovered;
-			RenderVmsFileIcon(vmsFile.GetVMSData(), textureIDs, hovered);
+			RenderVmsFileIcon(vmsData, textureIDs, hovered);
+			if (hovered)
+				hoveredFile = vmsData;
 		}
-
-		ImGui::TreePop();
 	}
 
 	void Render()
 	{
 		ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSize(min(ImGui::GetIO().DisplaySize, ScaledVec2(450.f, 300.f)), ImGuiCond_Appearing);
+		ImGui::SetNextWindowSize(min(ImGui::GetIO().DisplaySize, ScaledVec2(600.f, 400.f)), ImGuiCond_Appearing);
 
 		if (!ImGui::BeginPopupModal(T("Import")))
 			return;
@@ -1188,9 +1234,19 @@ public:
 			return;
 		}
 
-		// Root folder starts in the open state
-		ImGui::SetNextItemOpen(true, ImGuiCond_Once);
-		RenderNode(*baseDirectoryNode);
+		float childHeight = ImGui::GetContentRegionAvail().y - HoveredVmsDescriptionHeight();
+		if (ImGui::BeginChild("directoryTree", ImVec2(0, childHeight), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling))
+		{
+			RenderChildren(*baseDirectoryNode);
+		}
+		ImGui::EndChild();
+
+		if (ImGui::BeginChild("hoveredVmsDescription", ImVec2(0, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling))
+		{
+			// TODO2: really should display the filename on disk also. Embed?
+			RenderHoveredVmsFileDescription(hoveredFile);
+		}
+		ImGui::EndChild();
 
 		ImGui::PopFont();
 		ImGui::EndPopup();
@@ -1203,7 +1259,7 @@ private:
 	// List of file names found on the VMU(s). Used to clean up associated resources.
 	std::vector<std::string> allFileNames; // TODO2: rename to 'textureIDs'
 	// Currently hovered VMS file. Note: must be reset to nullopt if the associated FileSystem block is freed.
-	std::optional<vmufs::DirectoryEntry> hoveredEntry;
+	std::optional<vmufs::VMSData> hoveredFile;
 	// File system of the currently viewed VMU device.
 	std::unique_ptr<vmufs::FileSystem> vmuFile;
 
@@ -1211,7 +1267,7 @@ private:
 	{
 		ImGui::CloseCurrentPopup();
 		ImguiVmsFileTexture::deferDeleteTextures(allFileNames);
-		hoveredEntry = std::nullopt;
+		hoveredFile = std::nullopt;
 		vmuFile = nullptr;
 	}
 
@@ -1273,11 +1329,11 @@ private:
 		// For now it just gives information about the current VMU file
 		ImGui::PushFont(settingsTitleFont, 0.0f);
 		close = ImGui::Button(T("Done"));
-		ImGui::PopFont();
 
 		static VMSListPopup vmsListPopup;
 		if (ImGui::Button(T("Import")))
 			vmsListPopup.Open();
+		ImGui::PopFont();
 
 		vmsListPopup.Render();
 
@@ -1307,41 +1363,8 @@ private:
 			bool hovered;
 			RenderVmsFileIcon(vmsData, allFileNames, hovered);
 			if (hovered)
-				hoveredEntry = *vmsData.GetDirectoryEntry();
+				hoveredFile = vmsData;
 		}
-	}
-
-	void RenderHoveredVmsFileDescription(vmufs::FileSystem& fileSystem)
-	{
-		if (!hoveredEntry.has_value())
-			return;
-
-		vmufs::DirectoryEntry entry = hoveredEntry.value();
-		std::optional<vmufs::VMSHeader> header = fileSystem.GetVMSHeader(entry);
-		if (!header.has_value())
-			return;
-
-		ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
-		ImGui::TextUnformatted(header->GetDreamcastDescription().c_str());
-		ImGui::SameLine();
-		ImGui::TextUnformatted(entry.GetFileTypeString().c_str());
-
-		ImGui::TextUnformatted(entry.GetFilename().c_str());
-		ImGui::SameLine();
-		ImGui::TextUnformatted(header->GetVMUDescription().c_str());
-
-		vmufs::BCDDate dateBcd = entry.GetDate();
-		// MM/DD/YYYY HH:MM
-		ImGui::Text("%02x/%02x/%02x%02x %02x:%02x",
-			dateBcd.month,
-			dateBcd.day,
-			dateBcd.century,
-			dateBcd.year,
-			dateBcd.hour,
-			dateBcd.minute);
-		ImGui::SameLine();
-		ImGui::Text(T("%d Block(s)"), entry.GetSizeInBlocks());
-		ImGui::PopFont();
 	}
 
 public:
@@ -1373,7 +1396,7 @@ public:
 		if (deviceDisconnected || reconnected)
 		{
 			ImguiVmsFileTexture::deferDeleteTextures(allFileNames);
-			hoveredEntry = std::nullopt;
+			hoveredFile = std::nullopt;
 			fileSystem.ClearCachedBlocks();
 		}
 
@@ -1396,8 +1419,7 @@ public:
 
 		ImGui::SameLine();
 		ImGui::BeginGroup();
-		float hoveredVmsDescriptionHeight = uiScaled(100);
-		if (ImGui::BeginChild("vmsList", ImVec2(0, ImGui::GetContentRegionAvail().y - hoveredVmsDescriptionHeight), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling))
+		if (ImGui::BeginChild("vmsList", ImVec2(0, ImGui::GetContentRegionAvail().y - HoveredVmsDescriptionHeight()), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling))
 		{
 			RenderVmsFileList(fileSystem);
 		}
@@ -1405,7 +1427,7 @@ public:
 
 		if (ImGui::BeginChild("hoveredVmsDescription", ImVec2(0, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling))
 		{
-			RenderHoveredVmsFileDescription(fileSystem);
+			RenderHoveredVmsFileDescription(hoveredFile);
 		}
 		ImGui::EndChild();
 		ImGui::EndGroup();

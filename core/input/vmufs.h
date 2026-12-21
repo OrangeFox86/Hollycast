@@ -251,24 +251,27 @@ public:
         std::optional<std::array<u8, DirectoryEntry::Size>> lazyDirEntryContent;
         std::string lazyDirEntryError;
 
-        // The .vmi contents are converted to directory entry at an early stage.
+        // The .vmi contents are converted to directory entry before being exposed to consumers.
         std::optional<DirectoryEntry> GetDirectoryEntry(std::string& outError);
 
+        std::string vmsPath;
+
     public:
-        // Path to the .vms file.
-        const std::string vmsPath;
 
         VMSFile(std::string vmsPath) : vmsPath(vmsPath)
         {
             verify(stringEndsWith(vmsPath, ".vms"));
         }
 
+        // Path to the .vms file.
+        const std::string& VMSPath() const { return vmsPath; }
+
         // Preferred public interface for accessing the vms content and directory entry.
         VMSData GetVMSData();
     };
 
-    // Provides uniform access to a vms file and directory entry.
-    // Does not own the backing data; consumer is responsible for keeping the 'dataSource' live while in use.
+    // Accessor for vms file content and associated directory entry.
+    // Does not own the underlying memory. User must ensure that the 'dataSource' outlives this instance.
     class VMSData
     {
         class VMUSource
@@ -278,7 +281,8 @@ public:
             DirectoryEntry directoryEntry;
         };
 
-        const std::variant<VMUSource, VMSFile*> dataSource;
+        // Note: this would be const, but it makes it impossible to do copy-assignments properly..
+        std::variant<VMUSource, VMSFile*> dataSource;
 
     public:
         VMSData(FileSystem* fileSystem, DirectoryEntry directoryEntry) : dataSource(VMUSource{ fileSystem, directoryEntry }) {}
