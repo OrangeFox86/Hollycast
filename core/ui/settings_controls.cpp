@@ -1015,6 +1015,14 @@ static float vmsFileButtonWidth()
 	return uiScaled(32) + ImGui::GetStyle().FramePadding.x * 2;
 }
 
+static float vmsFileItemWidth(const char* filename, const char* sizeInBlocksString)
+{
+	auto textWidth = ImMax(
+		ImGui::CalcTextSize(filename).x,
+		ImGui::CalcTextSize(sizeInBlocksString).x);
+	return uiScaled(32) + ImGui::GetStyle().FramePadding.x * 2 + ImGui::GetStyle().ItemSpacing.x + textWidth;
+}
+
 static bool RenderVmsFileIcon(vmufs::VMSData vmsData, std::vector<std::string>& allFileNames, bool& outHovered)
 {
 	// TODO2: the assumption seems weird. Can't we just pass it so callers know it's required
@@ -1042,6 +1050,54 @@ static bool RenderVmsFileIcon(vmufs::VMSData vmsData, std::vector<std::string>& 
 	ImGui::SetCursorScreenPos(pos + padding);
 	ImguiVmsFileTexture iconTexture(filename, vmsData, 0, &allFileNames);
 	iconTexture.draw(ScaledVec2(32, 32));
+	ImGui::EndGroup();
+
+	return clicked;
+}
+
+static bool RenderVmsFileItem(vmufs::VMSFile& file, std::vector<std::string>& allFileNames)
+{
+	auto vmsData = file.GetVMSData();
+	auto dirEntry = vmsData.GetDirectoryEntry();
+	auto header = vmsData.GetHeader();
+	if (dirEntry == std::nullopt || header == std::nullopt)
+		return false;
+
+	auto filename = std::filesystem::path(file.vmsPath).filename();
+	ImguiID id(filename.c_str());
+	ImGui::BeginGroup();
+
+	ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
+	u16 sizeInBlocks = vmsData.GetDirectoryEntry()->GetSizeInBlocks();
+	std::string sizeInBlocksString = strprintf(sizeInBlocks == 1 ? T("%d Block") : T("%d Blocks"), sizeInBlocks);
+	ImVec2 textSize = ImGui::CalcTextSize(sizeInBlocksString.c_str());
+
+	float width = vmsFileItemWidth(filename.c_str(), sizeInBlocksString.c_str());
+	ImVec2 padding = ImGui::GetStyle().FramePadding;
+	float heightNoPadding = ImMax(textSize.y * 2, uiScaled(32));
+	float height = heightNoPadding + padding.y * 2;
+
+	ImVec2 pos = ImGui::GetCursorScreenPos();
+	ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(1.0f, 1.0f));
+	bool clicked = ImGui::Button("##btn", ImVec2(width, height));
+
+	ImGui::PopStyleVar();
+	ImGui::PopFont();
+
+	float iconVertCenterOffset = gui_centerIn(heightNoPadding, uiScaled(32));
+	ImGui::SetCursorScreenPos(pos + padding + ImVec2(0, iconVertCenterOffset));
+	ImguiVmsFileTexture iconTexture(filename, vmsData, 0, &allFileNames);
+	iconTexture.draw(ScaledVec2(32, 32));
+
+	ImGui::SameLine();
+	ImGui::SetCursorPosY(ImGui::GetCursorPosY() - iconVertCenterOffset);
+	ImGui::BeginGroup();
+	ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, 0);
+	ImGui::TextUnformatted(filename.c_str());
+	ImGui::TextUnformatted(sizeInBlocksString.c_str());
+	ImGui::PopStyleVar();
+	ImGui::EndGroup();
+
 	ImGui::EndGroup();
 
 	return clicked;
@@ -1142,12 +1198,12 @@ public:
 				continue;
 
 			if (!first)
-				gui_FlowLine(vmsFileButtonWidth());
+				gui_FlowLine(vmsFileItemWidth(std::filesystem::path(vmsFile.vmsPath).filename().c_str(), ""));
 
 			first = false;
 
 			bool hovered;
-			RenderVmsFileIcon(vmsFile.GetVMSData(), textureIDs, hovered);
+			RenderVmsFileItem(vmsFile, textureIDs);
 		}
 
 		ImGui::TreePop();
