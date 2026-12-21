@@ -301,7 +301,7 @@ namespace vmufs
         VMSData::Reader reader = GetReader();
         for (int i = 0; i < entry->GetVMSHeaderBlockOffset(); i++)
         {
-            if (!reader.MoveNext());
+            if (!reader.MoveNext())
                 return std::nullopt;
         }
 

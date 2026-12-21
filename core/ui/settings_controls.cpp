@@ -1094,11 +1094,7 @@ class VMSListPopup
 		std::filesystem::path fsName = fsPath.has_filename() ? fsPath.filename() : fsPath.parent_path().filename();
 		try
 		{
-			if (auto root = BuildDirectoryNode(basePath, fsName.string()); root.has_value())
-			{
-				outError = "";
-				return root;
-			}
+			return BuildDirectoryNode(basePath, fsName.string());
 		}
 		catch (const hostfs::StorageException& ex)
 		{
