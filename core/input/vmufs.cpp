@@ -207,6 +207,9 @@ namespace vmufs
         }
 
         outError = lazyDirEntryError;
+        if (!lazyDirEntryContent.has_value())
+            return std::nullopt;
+
         return DirectoryEntry(lazyDirEntryContent->data());
     }
     // end class VMSFile
