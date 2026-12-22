@@ -1088,7 +1088,7 @@ class VMSListPopup
 	std::string baseDirectoryPath;
 	std::vector<std::string> textureIDs;
 	std::optional<VMSFolderNode> baseDirectoryNode;
-	std::optional<vmufs::VMSData> hoveredFile;
+	vmufs::VMSFile* hoveredFile;
 	std::string errorMessage;
 
 	// Returns nullopt if no vms's exist under the subtree. Can also throw.
@@ -1191,7 +1191,7 @@ public:
 			bool hovered;
 			RenderVmsFileIcon(vmsData, textureIDs, hovered);
 			if (hovered)
-				hoveredFile = vmsData;
+				hoveredFile = &vmsFile;
 		}
 	}
 
@@ -1240,7 +1240,13 @@ public:
 		if (ImGui::BeginChild("hoveredVmsDescription", ImVec2(0, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling))
 		{
 			// TODO2: really should display the filename on disk also. Embed?
-			RenderHoveredVmsFileDescription(hoveredFile);
+			ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, 0);
+			if (hoveredFile != nullptr)
+			{
+				ImGui::TextUnformatted(std::filesystem::path(hoveredFile->VMSPath()).filename().c_str());
+				RenderHoveredVmsFileDescription(hoveredFile->GetVMSData());
+			}
+			ImGui::PopStyleVar();
 		}
 		ImGui::EndChild();
 

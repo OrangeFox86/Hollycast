@@ -206,7 +206,7 @@ namespace vmufs
             lazyDirEntryContent = LoadDirectoryEntry(vmiPath, lazyDirEntryError);
         }
 
-        outError = lazyDirEntryError;
+        outError = lazyDirEntryError; // TODO2: crash when assigning the string, why?
         if (!lazyDirEntryContent.has_value())
             return std::nullopt;
 
