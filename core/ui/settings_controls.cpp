@@ -1258,8 +1258,8 @@ public:
 class VmuManagerPopup
 {
 private:
-	// List of file names found on the VMU(s). Used to clean up associated resources.
-	std::vector<std::string> allFileNames; // TODO2: rename to 'textureIDs'
+	// List of IDs of textures loaded by this popup, to be unloaded on close
+	std::vector<std::string> textureIDs;
 	// Currently hovered VMS file. Note: must be reset to nullopt if the associated FileSystem block is freed.
 	std::optional<vmufs::VMSData> hoveredFile;
 	// File system of the currently viewed VMU device.
@@ -1268,7 +1268,7 @@ private:
 	void Close()
 	{
 		ImGui::CloseCurrentPopup();
-		ImguiVmsFileTexture::deferDeleteTextures(allFileNames);
+		ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
 		hoveredFile = std::nullopt;
 		vmuFile = nullptr;
 	}
@@ -1363,7 +1363,7 @@ private:
 			first = false;
 
 			bool hovered;
-			RenderVmsFileIcon(vmsData, allFileNames, hovered);
+			RenderVmsFileIcon(vmsData, textureIDs, hovered);
 			if (hovered)
 				hoveredFile = vmsData;
 		}
@@ -1397,7 +1397,7 @@ public:
 		bool reconnected = fileSystem.CheckExternalChanges();
 		if (deviceDisconnected || reconnected)
 		{
-			ImguiVmsFileTexture::deferDeleteTextures(allFileNames);
+			ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
 			hoveredFile = std::nullopt;
 			fileSystem.ClearCachedBlocks();
 		}
