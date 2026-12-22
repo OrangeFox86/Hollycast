@@ -1156,10 +1156,15 @@ public:
 		ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
 	}
 
-	void Open()
+	void Refresh()
 	{
 		baseDirectoryPath = get_writable_data_path("");
 		baseDirectoryNode = BuildDirectoryTree(baseDirectoryPath, errorMessage);
+	}
+
+	void Open()
+	{
+		Refresh();
 		ImGui::OpenPopup(T("Import"));
 	}
 
@@ -1211,7 +1216,7 @@ public:
 		FolderList::EntryRefresh(baseDirectoryPath.c_str(), refresh);
 		if (refresh)
 		{
-			// TODO2: implement
+			Refresh();
 		}
 
 		if (!errorMessage.empty())
@@ -1239,7 +1244,6 @@ public:
 
 		if (ImGui::BeginChild("hoveredVmsDescription", ImVec2(0, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling))
 		{
-			// TODO2: really should display the filename on disk also. Embed?
 			ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, 0);
 			if (hoveredFile != nullptr)
 			{
