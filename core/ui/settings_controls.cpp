@@ -1151,6 +1151,7 @@ public:
 	{
 		ImGui::CloseCurrentPopup();
 		baseDirectoryPath = "";
+		hoveredFile = nullptr;
 		baseDirectoryNode = {};
 		errorMessage = "";
 		ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
@@ -1159,7 +1160,10 @@ public:
 	void Refresh()
 	{
 		baseDirectoryPath = get_writable_data_path("");
+		hoveredFile = nullptr;
 		baseDirectoryNode = BuildDirectoryTree(baseDirectoryPath, errorMessage);
+		errorMessage = "";
+		ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
 	}
 
 	void Open()
@@ -1210,7 +1214,12 @@ public:
 
 		ImGui::PushFont(settingsTitleFont, 0.0f);
 		if (ImGui::Button(T("Done")))
+		{
 			Close();
+			ImGui::PopFont(); // TODO2: wonder how we can kill this sort of repetitive junk.
+			ImGui::EndPopup();
+			return;
+		}
 
 		bool refresh;
 		FolderList::EntryRefresh(baseDirectoryPath.c_str(), refresh);
