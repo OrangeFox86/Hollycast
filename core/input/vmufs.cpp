@@ -183,7 +183,7 @@ namespace vmufs
         bool isGame = mode & FileMode_Game;
         entryView.SetFileType(isGame ? FileType::Game : FileType::Data);
         entryView.SetFileCopyProtection((mode & FileMode_CopyProtected) ? FileCopyProtection::CopyProtected : FileCopyProtection::NotCopyProtected);
-        entryView.SetStartFAT(0); // A meaningful value is only used once the entry is stored in a VMU file system
+        entryView.SetStartFAT(0); // note: this value would be adjusted upon inserting the entry to a real file system.
         memcpy(entryView.GetRawFilename(), vmiInfo.GetRawVMUFileName(), DirectoryEntry::FilenameLength);
         entryView.SetDate(BinaryToBCD(vmiInfo.GetCreationTime()));
 
