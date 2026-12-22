@@ -556,13 +556,6 @@ namespace vmufs
         return VMSData(this, entry);
     }
 
-    std::optional<VMSHeader> FileSystem::GetVMSHeader(DirectoryEntry entry)
-    {
-        // TODO2: remove and just expose GetVMSData on FileSystem?
-        VMSData vmsData = GetVMSData(entry);
-        return vmsData.GetHeader();
-    }
-
     DirectoryTable FileSystem::GetDirectoryTable() { return DirectoryTable(this); }
     std::optional<FATBlock> FileSystem::GetFATBlock()
     {

@@ -85,7 +85,6 @@ namespace vmufs
         //! Returns nullptr on failure to get the block.
         u8* GetBlock(u16 blockID);
         VMSData GetVMSData(DirectoryEntry entry);
-        std::optional<VMSHeader> GetVMSHeader(DirectoryEntry entry);
         DirectoryTable GetDirectoryTable();
         std::optional<FATBlock> GetFATBlock();
         std::optional<RootBlock> GetRootBlock();
