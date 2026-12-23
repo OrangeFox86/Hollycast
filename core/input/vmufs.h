@@ -264,6 +264,7 @@ public:
 
         // Path to the .vms file.
         const std::string& VMSPath() const { return vmsPath; }
+        const std::string_view VMSFilename() const;
 
         // Preferred public interface for accessing the vms content and directory entry.
         VMSData GetVMSData();

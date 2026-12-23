@@ -61,6 +61,15 @@ namespace vmufs
     }
 
     // begin class VMSFile
+    const std::string_view VMSFile::VMSFilename() const
+    {
+        auto lastSlashPos = get_last_slash_pos(vmsPath);
+        if (lastSlashPos == std::string::npos)
+            return std::string_view(vmsPath);
+
+        return std::string_view(vmsPath).substr(get_last_slash_pos(vmsPath) + 1);
+    }
+
     VMSData VMSFile::GetVMSData()
     {
         return VMSData(this);
