@@ -1256,7 +1256,8 @@ public:
 			ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, 0);
 			if (hoveredFile != nullptr)
 			{
-				ImGui::TextUnformatted(std::filesystem::path(hoveredFile->VMSPath()).filename().c_str());
+				std::string_view filename = hoveredFile->VMSFilename();
+				ImGui::TextUnformatted(filename.begin(), filename.end());
 				RenderHoveredVmsFileDescription(hoveredFile->GetVMSData());
 			}
 			ImGui::PopStyleVar();
