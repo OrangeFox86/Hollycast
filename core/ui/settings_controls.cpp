@@ -1265,7 +1265,7 @@ public:
 			if (hoveredFile != nullptr)
 			{
 				std::string_view filename = hoveredFile->VMSFilename();
-				ImGui::TextUnformatted(filename.begin(), filename.end());
+				ImGui::TextUnformatted(filename.data(), filename.data() + filename.size());
 				RenderHoveredVmsFileDescription(hoveredFile->GetVMSData());
 			}
 			ImGui::PopStyleVar();
