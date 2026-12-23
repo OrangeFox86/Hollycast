@@ -84,7 +84,7 @@ namespace vmufs
         return VMSData(this, *entry);
     }
 
-    static std::unique_ptr<u8[]> LoadContent(std::string path, std::string& outError)
+    static std::unique_ptr<u8[]> LoadContent(std::string path, u16 sizeInBlocks, std::string& outError)
     {
         auto file = std::unique_ptr<hostfs::File>(hostfs::storage().openFile(path, "rb"));
         if (file == nullptr)
@@ -93,19 +93,28 @@ namespace vmufs
             return nullptr;
         }
 
-        // TODO2: verify consistency with directory entry?
-        size_t size = file->size();
-        if (size % BlockSize != 0)
+        // TODO2: just ignore the size in the vmi file and use the vms file size as source of truth.
+        // This requires propagating out the actual size we found
+        s64 fileSize = file->size();
+        s64 actualSizeInBlocks = (fileSize + BlockSize - 1) / BlockSize;
+        if (sizeInBlocks != actualSizeInBlocks)
         {
             outError = strprintf(i18n::T("VMS file is malformed: %s"), path.c_str());
             return nullptr;
         }
 
-        auto data = std::make_unique<u8[]>(size);
-        if (file->read(data.get(), 1, size) != size)
+        size_t bufferSize = sizeInBlocks * BlockSize;
+        auto data = std::make_unique<u8[]>(bufferSize);
+        if (file->read(data.get(), 1, fileSize) != fileSize)
         {
             outError = strprintf(i18n::T("Failed to read file %s"), path.c_str());
             return nullptr;
+        }
+
+        // If .vms didn't fill the whole space, then zero-fill whatever's left
+        if (fileSize < bufferSize)
+        {
+            memset(&data[fileSize], 0, bufferSize - fileSize);
         }
 
         return data;
@@ -115,7 +124,7 @@ namespace vmufs
     {
         if (lazyFileContent == nullptr && lazyFileError.empty())
         {
-            lazyFileContent = LoadContent(vmsPath, lazyFileError);
+            lazyFileContent = LoadContent(vmsPath, GetDirectoryEntry(outError)->GetSizeInBlocks(), lazyFileError);
         }
 
         outError = lazyFileError;
@@ -173,6 +182,11 @@ namespace vmufs
 
     static std::optional<std::array<u8, DirectoryEntry::Size>> LoadDirectoryEntry(std::string vmiPath, std::string& outError)
     {
+        // TODO2: A corresponding .vmi file being *missing* doesn't necessarily mean something is wrong. No warning there.
+        //
+        // The user might have simply not put one because they don't have one.
+        // It's possible to cook some of the information up and proceed without a vmi file, but it's a future goal.
+        // For now we want to just stick a stub VMSData in the tree, with an associated error message available.
         assert(stringEndsWith(vmiPath, ".vmi"));
         auto file = std::unique_ptr<hostfs::File>(hostfs::storage().openFile(vmiPath, "rb"));
         if (file == nullptr)
@@ -224,7 +238,7 @@ namespace vmufs
             lazyDirEntryContent = LoadDirectoryEntry(vmiPath, lazyDirEntryError);
         }
 
-        outError = lazyDirEntryError; // TODO2: crash when assigning the string, why?
+        outError = lazyDirEntryError;
         if (!lazyDirEntryContent.has_value())
             return std::nullopt;
 

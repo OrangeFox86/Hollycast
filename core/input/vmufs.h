@@ -36,7 +36,8 @@ namespace vmufs
 {
     // General pattern in this file:
     // - 'FileSystem' internally caches blocks from the underlying device. Its associated APIs can pass around pointers to those blocks.
-    // - Other classes are thin wrappers around the FileSystem or aforementioned pointers. They can be passed by value if desired.
+    // - 'VMSFile' internally caches content of a .vmi+.vms file pair.
+    // - Other classes are thin wrappers around the above types or pointers to memory owned by the above types. They can be passed by value if desired.
     // - Other class methods allow interpreting the data. Conversion is performed "on demand".
 
     class VMSHeader;
@@ -259,6 +260,7 @@ public:
         std::string lazyFileError;
         u8* GetContent(std::string& outError);
 
+        // Buffer which holds the directory entry content inline once it is loaded.
         std::optional<std::array<u8, DirectoryEntry::Size>> lazyDirEntryContent;
         std::string lazyDirEntryError;
 
@@ -286,7 +288,6 @@ public:
     // Does not own the underlying memory. User must ensure that the 'dataSource' outlives this instance.
     class VMSData
     {
-        // Note: this would be const, but it makes it impossible to do copy-assignments properly..
         std::variant<FileSystem*, VMSFile*> dataSource;
         DirectoryEntry directoryEntry;
 
