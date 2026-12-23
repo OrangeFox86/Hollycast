@@ -1007,7 +1007,7 @@ public:
 	std::string path;
 	std::string name;
 	std::vector<VMSFolderNode> subdirectories;
-	std::vector<vmufs::VMSFile> vmis;
+	std::vector<vmufs::VMSFile> vmsFiles;
 };
 
 static float vmsFileButtonWidth()
@@ -1113,18 +1113,18 @@ class VMSListPopup
 
 			if (stringEndsWith(fileInfo.path, ".vms"))
 			{
-				result.vmis.push_back(vmufs::VMSFile(fileInfo.path));
+				result.vmsFiles.push_back(vmufs::VMSFile(fileInfo.path));
 			}
 		}
 
-		if (result.subdirectories.empty() && result.vmis.empty())
+		if (result.subdirectories.empty() && result.vmsFiles.empty())
 			return std::nullopt;
 
 		std::sort(result.subdirectories.begin(), result.subdirectories.end(), [](const VMSFolderNode& lhs, const VMSFolderNode& rhs){
 			return lhs.name < rhs.name;
 		});
 
-		std::sort(result.vmis.begin(), result.vmis.end(), [](const vmufs::VMSFile& lhs, const vmufs::VMSFile& rhs){
+		std::sort(result.vmsFiles.begin(), result.vmsFiles.end(), [](const vmufs::VMSFile& lhs, const vmufs::VMSFile& rhs){
 			return lhs.VMSPath() < rhs.VMSPath();
 		});
 		return result;
@@ -1186,7 +1186,7 @@ public:
 		}
 
 		bool first = true;
-		for (auto& vmsFile : node.vmis)
+		for (auto& vmsFile : node.vmsFiles)
 		{
 			auto vmsData = vmsFile.GetVMSData();
 			if (!vmsData.GetDirectoryEntry().has_value())
