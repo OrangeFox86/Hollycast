@@ -283,7 +283,7 @@ public:
 			float contentMargin = ImMax(availableWidth - MaxContentWidth(), 0.0f) / 2;
 			float contentWidth = availableWidth - (contentMargin * 2);
 			ImGui::SetCursorPosX(ImGui::GetCursorPosX() + contentMargin);
-			ImGui::BeginChild("##contentContainer", ImVec2(contentWidth, 0), ImGuiChildFlags_AutoResizeY);
+			ImGui::BeginChild("##contentContainer", ImVec2(contentWidth, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_AutoResizeY);
 		}
 
 		return isActiveTab;
