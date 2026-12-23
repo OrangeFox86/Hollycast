@@ -67,7 +67,7 @@ namespace vmufs
         if (lastSlashPos == std::string::npos)
             return std::string_view(vmsPath);
 
-        return std::string_view(vmsPath).substr(get_last_slash_pos(vmsPath) + 1);
+        return std::string_view(vmsPath).substr(lastSlashPos + 1);
     }
 
     VMSData VMSFile::GetVMSData()
