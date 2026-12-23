@@ -1209,14 +1209,15 @@ public:
 		ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
 		ImGui::SetNextWindowSize(min(ImGui::GetIO().DisplaySize, ScaledVec2(600.f, 400.f)), ImGuiCond_Appearing);
 
-		if (!ImGui::BeginPopupModal(T("Import")))
+		ImGui::PushFont(regularFont, uiNormalFontSize());
+		bool begin = ImGui::BeginPopupModal(T("Import Saves"));
+		ImGui::PopFont();
+		if (!begin)
 			return;
 
-		ImGui::PushFont(settingsTitleFont, 0.0f);
 		if (ImGui::Button(T("Done")))
 		{
 			Close();
-			ImGui::PopFont(); // TODO2: wonder how we can kill this sort of repetitive junk.
 			ImGui::EndPopup();
 			return;
 		}
@@ -1231,7 +1232,6 @@ public:
 		if (!errorMessage.empty())
 		{
 			ImGui::TextUnformatted(errorMessage.c_str());
-			ImGui::PopFont();
 			ImGui::EndPopup();
 			return;
 		}
@@ -1239,7 +1239,6 @@ public:
 		if (!baseDirectoryNode.has_value())
 		{
 			ImGui::TextUnformatted(T("No VMI files were found"));
-			ImGui::PopFont();
 			ImGui::EndPopup();
 			return;
 		}
@@ -1264,7 +1263,6 @@ public:
 		}
 		ImGui::EndChild();
 
-		ImGui::PopFont();
 		ImGui::EndPopup();
 	}
 };
@@ -1347,13 +1345,11 @@ private:
 		close = ImGui::Button(T("Done"));
 
 		static VMSListPopup vmsListPopup;
-		if (ImGui::Button(T("Import")))
+		if (ImGui::Button(T("Import Saves")))
 			vmsListPopup.Open();
-		ImGui::PopFont();
 
 		vmsListPopup.Render();
 
-		ImGui::PushFont(settingsTitleFont, 0.0f);
 		std::string description = fileSystem.Description();
 		std::string shrunkDescription = middleEllipsis(description, ImGui::GetContentRegionAvail().x);
 		ImGui::TextUnformatted(shrunkDescription.c_str());
