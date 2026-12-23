@@ -1017,14 +1017,12 @@ static float vmsFileButtonWidth()
 
 static bool RenderVmsFileIcon(vmufs::VMSData vmsData, std::vector<std::string>& allFileNames, bool& outHovered)
 {
-	// TODO2: the assumption seems weird. Can't we just pass it so callers know it's required
-	assert(vmsData.GetDirectoryEntry() != std::nullopt);
-	std::string filename = vmsData.GetDirectoryEntry()->GetFilename();
+	std::string filename = vmsData.GetDirectoryEntry().GetFilename();
 	ImguiID id(filename.c_str());
 	ImGui::BeginGroup();
 
 	ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
-	std::string sizeInBlocksString = std::to_string(vmsData.GetDirectoryEntry()->GetSizeInBlocks());
+	std::string sizeInBlocksString = std::to_string(vmsData.GetDirectoryEntry().GetSizeInBlocks());
 	ImVec2 textSize = ImGui::CalcTextSize(sizeInBlocksString.c_str());
 
 	float width = vmsFileButtonWidth();
@@ -1054,21 +1052,21 @@ void RenderHoveredVmsFileDescription(std::optional<vmufs::VMSData> hoveredFile)
 	if (!hoveredFile.has_value())
 		return;
 
-	auto entry = hoveredFile->GetDirectoryEntry();
 	auto header = hoveredFile->GetHeader();
-	if (!entry.has_value() || !header.has_value())
+	if (!header.has_value())
 		return;
 
+	auto entry = hoveredFile->GetDirectoryEntry();
 	ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
 	ImGui::TextUnformatted(header->GetDreamcastDescription().c_str());
 	ImGui::SameLine();
-	ImGui::TextUnformatted(entry->GetFileTypeString().c_str());
+	ImGui::TextUnformatted(entry.GetFileTypeString().c_str());
 
-	ImGui::TextUnformatted(entry->GetFilename().c_str());
+	ImGui::TextUnformatted(entry.GetFilename().c_str());
 	ImGui::SameLine();
 	ImGui::TextUnformatted(header->GetVMUDescription().c_str());
 
-	vmufs::BCDDate dateBcd = entry->GetDate();
+	vmufs::BCDDate dateBcd = entry.GetDate();
 	// MM/DD/YYYY HH:MM
 	ImGui::Text("%02x/%02x/%02x%02x %02x:%02x",
 		dateBcd.month,
@@ -1078,7 +1076,7 @@ void RenderHoveredVmsFileDescription(std::optional<vmufs::VMSData> hoveredFile)
 		dateBcd.hour,
 		dateBcd.minute);
 	ImGui::SameLine();
-	ImGui::Text(T("%d Block(s)"), entry->GetSizeInBlocks());
+	ImGui::Text(T("%d Block(s)"), entry.GetSizeInBlocks());
 	ImGui::PopFont();
 }
 
@@ -1166,10 +1164,12 @@ public:
 		ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
 	}
 
+	const char* Title() { return T("Import Saves"); }
+
 	void Open()
 	{
 		Refresh();
-		ImGui::OpenPopup(T("Import"));
+		ImGui::OpenPopup(Title());
 	}
 
 	void RenderChildren(VMSFolderNode& node)
@@ -1178,18 +1178,27 @@ public:
 
 		for (auto& childNode : node.subdirectories)
 		{
-			if (ImGui::TreeNode(childNode.name.c_str()))
+			// TODO2: scrolling the expanded node into view is totally broken.
+			// ImguiID childId(childNode.name.c_str());
+			// bool newlyExpanded = ImGui::GetStateStorage()->GetBool(ImGui::GetID("newlyExpanded"));
+			bool nodeExpanded = ImGui::TreeNode(childNode.name.c_str());
+			if (nodeExpanded)
 			{
+				// if (newlyExpanded)
+				// 	ImGui::SetScrollHereY();
+
 				RenderChildren(childNode);
 				ImGui::TreePop();
 			}
+
+			// ImGui::GetStateStorage()->SetBool(ImGui::GetID("newlyExpanded"), !nodeExpanded);
 		}
 
 		bool first = true;
 		for (auto& vmsFile : node.vmsFiles)
 		{
-			auto vmsData = vmsFile.GetVMSData();
-			if (!vmsData.GetDirectoryEntry().has_value())
+			std::optional<vmufs::VMSData> vmsData = vmsFile.GetVMSData();
+			if (!vmsData.has_value())
 				continue;
 
 			if (!first)
@@ -1198,7 +1207,7 @@ public:
 			first = false;
 
 			bool hovered;
-			RenderVmsFileIcon(vmsData, textureIDs, hovered);
+			RenderVmsFileIcon(*vmsData, textureIDs, hovered);
 			if (hovered)
 				hoveredFile = &vmsFile;
 		}
@@ -1210,7 +1219,7 @@ public:
 		ImGui::SetNextWindowSize(min(ImGui::GetIO().DisplaySize, ScaledVec2(600.f, 400.f)), ImGuiCond_Appearing);
 
 		ImGui::PushFont(regularFont, uiNormalFontSize());
-		bool begin = ImGui::BeginPopupModal(T("Import Saves"));
+		bool begin = ImGui::BeginPopupModal(Title());
 		ImGui::PopFont();
 		if (!begin)
 			return;
@@ -1345,7 +1354,7 @@ private:
 		close = ImGui::Button(T("Done"));
 
 		static VMSListPopup vmsListPopup;
-		if (ImGui::Button(T("Import Saves")))
+		if (ImGui::Button(vmsListPopup.Title()))
 			vmsListPopup.Open();
 
 		vmsListPopup.Render();
@@ -1366,7 +1375,6 @@ private:
 		bool first = true;
 		for (vmufs::VMSData vmsData : table.GetFiles())
 		{
-			assert(vmsData.GetDirectoryEntry().has_value());
 			if (!first)
 				gui_FlowLine(vmsFileButtonWidth());
 

@@ -97,6 +97,18 @@ namespace vmufs
         void ClearCachedBlocks();
         bool operator!=(FileSystem& other);
         std::string Description();
+
+        // TODO2: What will save look like?
+        // - return a work list which has a "workUntil()..." or similar API, and a 'float progress()' API.
+        // - because our cache is updated at the same time that we send any writes, the device is not treated as refreshed internally.
+        // - after we are done we do fire the signal to logically reconnect the device to the DC, though.
+        // - the work list can be "pumped" until enough wall clock time passes that we wish to stop.
+        // - consumer approach: 'WorkUntil(allotedTime); RenderProgress();'.
+        // - failure *usually* will be an upfront expression that preconditions are not met.
+        // - failure mid-task could leave the card in a bad state.
+        // - Need to check for sufficient space, and estimate how many writes need to be done.
+        //    - Includes writes of data files, as well as moves of pre-existing data blocks to make room for game, if applicable.
+
     };
 
     enum class FileCopyProtection : u8
@@ -267,43 +279,27 @@ public:
         const std::string_view VMSFilename() const;
 
         // Preferred public interface for accessing the vms content and directory entry.
-        VMSData GetVMSData();
+        std::optional<VMSData> GetVMSData();
     };
 
     // Accessor for vms file content and associated directory entry.
     // Does not own the underlying memory. User must ensure that the 'dataSource' outlives this instance.
     class VMSData
     {
-        class VMUSource
-        {
-        public:
-            FileSystem* fileSystem;
-            DirectoryEntry directoryEntry;
-        };
-
         // Note: this would be const, but it makes it impossible to do copy-assignments properly..
-        std::variant<VMUSource, VMSFile*> dataSource;
+        std::variant<FileSystem*, VMSFile*> dataSource;
+        DirectoryEntry directoryEntry;
 
     public:
-        VMSData(FileSystem* fileSystem, DirectoryEntry directoryEntry) : dataSource(VMUSource{ fileSystem, directoryEntry }) {}
-        VMSData(VMSFile* vmsFile) : dataSource(vmsFile) {}
+        VMSData(std::variant<FileSystem*, VMSFile*> dataSource, DirectoryEntry directoryEntry) : dataSource(dataSource), directoryEntry(directoryEntry) {}
 
         class Reader
         {
             VMSData* vmsData;
             u16 currentBlockID;
 
-            static u16 CalcInitialBlockID(VMSData* vmsData)
-            {
-                if (auto entry = vmsData->GetDirectoryEntry(); entry.has_value())
-                    return entry->GetStartFAT();
-
-                // GetCurrentBlock() is expected to return nullptr in this case
-                return FAT_LastInFile;
-            }
-
         public:
-            Reader(VMSData* vmsData) : vmsData(vmsData), currentBlockID(CalcInitialBlockID(vmsData)) {}
+            Reader(VMSData* vmsData) : vmsData(vmsData), currentBlockID(vmsData->GetDirectoryEntry().GetStartFAT()) {}
 
             // If there is a next block, advances the reader to it and returns true. Otherwise, returns false.
             bool MoveNext();
@@ -316,7 +312,7 @@ public:
         // Gets a reader positioned on the first block of the VMS data.
         Reader GetReader() { return Reader(this); }
 
-        std::optional<DirectoryEntry> GetDirectoryEntry();
+        DirectoryEntry GetDirectoryEntry();
         std::optional<VMSHeader> GetHeader();
 
         static constexpr int IconSizeBytes = 0x200; // Size of a single icon bitmap. (4 bits per pixel)

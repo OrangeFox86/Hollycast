@@ -70,9 +70,18 @@ namespace vmufs
         return std::string_view(vmsPath).substr(lastSlashPos + 1);
     }
 
-    VMSData VMSFile::GetVMSData()
+    std::optional<VMSData> VMSFile::GetVMSData()
     {
-        return VMSData(this);
+        std::string error;
+        auto entry = GetDirectoryEntry(error);
+        if (entry == std::nullopt)
+        {
+            // TODO2: propagate out?
+            WARN_LOG(INPUT, i18n::T("VMS load error: %s"), error.c_str());
+            return std::nullopt;
+        }
+
+        return VMSData(this, *entry);
     }
 
     static std::unique_ptr<u8[]> LoadContent(std::string path, std::string& outError)
@@ -226,10 +235,9 @@ namespace vmufs
     // begin class VMSData
     bool VMSData::Reader::MoveNext()
     {
-        if (std::holds_alternative<VMSData::VMUSource>(vmsData->dataSource))
+        if (std::holds_alternative<FileSystem*>(vmsData->dataSource))
         {
-            VMSData::VMUSource vmuSource = std::get<VMSData::VMUSource>(vmsData->dataSource);
-            FileSystem* fileSystem = vmuSource.fileSystem;
+            auto fileSystem = std::get<FileSystem*>(vmsData->dataSource);
             std::optional<FATBlock> fatBlock = fileSystem->GetFATBlock();
             if (!fatBlock.has_value())
                 return false;
@@ -266,13 +274,13 @@ namespace vmufs
 
     u8* VMSData::Reader::GetCurrentBlock()
     {
-        if (std::holds_alternative<VMUSource>(vmsData->dataSource))
+        if (std::holds_alternative<FileSystem*>(vmsData->dataSource))
         {
-            VMUSource vmuSource = std::get<VMUSource>(vmsData->dataSource);
-            return vmuSource.fileSystem->GetBlock(currentBlockID);
+            auto fileSystem = std::get<FileSystem*>(vmsData->dataSource);
+            return fileSystem->GetBlock(currentBlockID);
         }
 
-        VMSFile* vmsFile = std::get<1>(vmsData->dataSource);
+        auto vmsFile = std::get<VMSFile*>(vmsData->dataSource);
         std::string error;
         u8* content = vmsFile->GetContent(error);
         if (content == nullptr)
@@ -285,23 +293,9 @@ namespace vmufs
         return &content[currentBlockID * BlockSize];
     }
 
-    std::optional<DirectoryEntry> VMSData::GetDirectoryEntry()
+    DirectoryEntry VMSData::GetDirectoryEntry()
     {
-        if (std::holds_alternative<VMUSource>(dataSource))
-        {
-            return std::get<VMUSource>(dataSource).directoryEntry;
-        }
-
-        VMSFile* vmsFile = std::get<VMSFile*>(dataSource);
-        std::string error;
-        std::optional<DirectoryEntry> entry = vmsFile->GetDirectoryEntry(error);
-
-        if (entry == std::nullopt)
-        {
-            // TODO2: propagate out?
-            WARN_LOG(INPUT, i18n::T("VMS load error: %s"), error.c_str());
-        }
-        return entry;
+        return directoryEntry;
     }
 
     std::optional<VMSHeader> VMSData::GetHeader()
