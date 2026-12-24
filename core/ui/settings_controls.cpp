@@ -1177,20 +1177,11 @@ public:
 
 		for (auto& childNode : node.subdirectories)
 		{
-			// TODO2: scrolling the expanded node into view is totally broken.
-			// ImguiID childId(childNode.name.c_str());
-			// bool newlyExpanded = ImGui::GetStateStorage()->GetBool(ImGui::GetID("newlyExpanded"));
-			bool nodeExpanded = ImGui::TreeNode(childNode.name.c_str());
-			if (nodeExpanded)
+			if (ImGui::TreeNode(childNode.name.c_str()))
 			{
-				// if (newlyExpanded)
-				// 	ImGui::SetScrollHereY();
-
 				RenderChildren(childNode);
 				ImGui::TreePop();
 			}
-
-			// ImGui::GetStateStorage()->SetBool(ImGui::GetID("newlyExpanded"), !nodeExpanded);
 		}
 
 		bool first = true;
