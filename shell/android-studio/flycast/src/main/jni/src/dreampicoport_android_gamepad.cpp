@@ -307,6 +307,45 @@ static int get_serial_count(
 	return count;
 }
 
+//! Checks if there are other devices with the same serial number as the specified device
+//! @param env The Java Native Interface environment object
+//! @param id The ID of the target device
+//! @param serial The serial of the target device
+//! @param inputDeviceClass The InputDevice class pointer
+//! @param getDeviceMethodId Method ID of InputDevice.getDevice()
+//! @param getNameMethodId Method ID of InputDevice.getName()
+//! @return true if other devices with the same serial are found, false otherwise
+static bool other_serials_found(
+	JNIEnv *env,
+	int id,
+	const std::string& serial,
+	const jni::Class& inputDeviceClass,
+	jmethodID getDeviceMethodId,
+	jmethodID getNameMethodId
+) {
+	return (
+		get_serial_count(
+				env,
+				id,
+				serial,
+				1,
+				inputDeviceClass,
+				getDeviceMethodId,
+				getNameMethodId,
+				1
+		) > 0 || get_serial_count(
+			env,
+			id,
+			serial,
+			-1,
+			inputDeviceClass,
+			getDeviceMethodId,
+			getNameMethodId,
+			1
+		) > 0
+	);
+}
+
 //! Attempts to locate a UsbDevice by VID, PID, and serial number
 //! @param[in] env The Java Native Interface environment object
 //! @param[in] usbManager A UsbManager object created from the current app context
@@ -432,45 +471,6 @@ static jni::Object find_usb_device_by_vid_pid_serial(
 	);
 
 	return jni::Object(); // null
-}
-
-//! Converts a 0-based positional index to interface index of a UsbDevice
-//! @param[in] env The Java Native Interface environment object
-//! @param[in] usbDevice The UsbDevice to interrogate
-//! @param[in] n 0-based positional index
-//! @return -1 if n is out of range
-//! @return the interface ID at position n (0-based) in the sorted list of distinct interface IDs present on the device
-static int get_nth_interface_id(JNIEnv *env, jobject usbDevice, int n) {
-	jni::Class usbDeviceClass(env->GetObjectClass(usbDevice));
-	jmethodID getInterfaceCountMethod = env->GetMethodID(usbDeviceClass, "getInterfaceCount", "()I");
-	jmethodID getInterfaceMethod = env->GetMethodID(
-		usbDeviceClass,
-		"getInterface",
-		"(I)Landroid/hardware/usb/UsbInterface;"
-	);
-
-	jint interfaceCount = env->CallIntMethod(usbDevice, getInterfaceCountMethod);
-
-	jni::Class usbInterfaceClass(env->FindClass("android/hardware/usb/UsbInterface"));
-	jmethodID getIdMethod = env->GetMethodID(usbInterfaceClass, "getId", "()I");
-
-	std::vector<jint> interfaceIds;
-	interfaceIds.reserve(interfaceCount);
-
-	for (jint i = 0; i < interfaceCount; i++) {
-		jni::Object usbInterface(env->CallObjectMethod(usbDevice, getInterfaceMethod, i));
-		jint id = env->CallIntMethod(usbInterface, getIdMethod);
-		interfaceIds.push_back(id);
-	}
-
-	std::sort(interfaceIds.begin(), interfaceIds.end());
-	interfaceIds.erase(std::unique(interfaceIds.begin(), interfaceIds.end()), interfaceIds.end());
-
-	if (n < 0 || n >= static_cast<jint>(interfaceIds.size())) {
-		return -1; // out of range
-	}
-
-	return interfaceIds[n];
 }
 
 static const int kPreferredHardwareBusNone = -1;
@@ -601,6 +601,15 @@ static std::optional<AndroidDreamPicoPort::ExtendedHardwareInfo> parse_hw_info(
 	hwInfo.base_info.firmware_version = hwInfo.usb_device_connection->firmware_version;
 	const bool firmwareTooOld = hwInfo.base_info.isFirmwareOutdated();
 
+	if (firmwareTooOld)
+	{
+		// The gamepad is still created so that the UI is able to show "Firmware Update Required" instead of a
+		// generic connection failure. DreamPicoPort will refuse to connect, so the bus is only used to identify
+		// this gamepad.
+		hwInfo.base_info.hardware_bus = 0;
+		return hwInfo;
+	}
+
 	jni::Class inputDeviceClass(env->FindClass("android/view/InputDevice"));
 	if (inputDeviceClass.isNull())
 	{
@@ -631,95 +640,25 @@ static std::optional<AndroidDreamPicoPort::ExtendedHardwareInfo> parse_hw_info(
 		hwInfo.base_info.hardware_bus = preferredHardwareBus;
 
 		// Determine if there are any other devices with this serial
-		if (
-			get_serial_count(
+		hwInfo.base_info.is_single_device = (
+			(preferredHardwareBus == 0) && !other_serials_found(
 				env,
 				id,
 				hwInfo.base_info.serial_number,
-				1,
 				inputDeviceClass,
 				getDeviceMethodId,
-				getNameMethodId,
-				1
-			) > 0 || get_serial_count(
-				env,
-				id,
-				hwInfo.base_info.serial_number,
-				-1,
-				inputDeviceClass,
-				getDeviceMethodId,
-				getNameMethodId,
-				1
-			) > 0
-		) {
-			hwInfo.base_info.is_single_device = false;
-		}
-	}
-	else if (preferredHardwareBus == kPreferredHardwareBusNone)
-	{
-		hwInfo.base_info.hardware_bus = get_serial_count(
-			env,
-			id,
-			hwInfo.base_info.serial_number,
-			-1,
-			inputDeviceClass,
-			getDeviceMethodId,
-			getNameMethodId
-		);
-
-		if (hwInfo.base_info.hardware_bus == 0)
-		{
-			if (
-				get_serial_count(
-					env,
-					id,
-					hwInfo.base_info.serial_number,
-					1,
-					inputDeviceClass,
-					getDeviceMethodId,
-					getNameMethodId,
-					1
-				) > 0
+				getNameMethodId
 			)
-			{
-				hwInfo.base_info.is_single_device = false;
-			}
-		}
-		else
-		{
-			hwInfo.base_info.is_single_device = false;
-		}
-
-		// Interfaces 0-3 correspond to the four gamepad ports. If only ports B and D are connected,
-		// their interface IDs would otherwise be seen as 0 and 1; remapping them to their true
-		// slot indices (1 and 3) keeps hardware_bus consistent with the physical port layout.
-		const int guessedBus = hwInfo.base_info.hardware_bus;
-		hwInfo.base_info.hardware_bus = get_nth_interface_id(env, usbDev, guessedBus);
-
-		if (firmwareTooOld)
-		{
-			// The gamepad is still created so that the UI is able to show "Firmware Update Required" instead of a
-			// generic connection failure. DreamPicoPort will refuse to connect, so the bus is only used to identify
-			// this gamepad.
-			if (hwInfo.base_info.hardware_bus < 0)
-			{
-				hwInfo.base_info.hardware_bus = guessedBus;
-			}
-		}
-		else
-		{
-			// The firmware is new enough to report the hardware bus, so this is unexpected
-			WARN_LOG(
-				INPUT,
-				"DreamPicoPort could not determine hardware bus from the input descriptor of InputDevice %d; "
-				"guessed hardware bus %i",
-				id,
-				hwInfo.base_info.hardware_bus
-			);
-		}
+		);
 	}
 	else
 	{
+		ERROR_LOG(
+			INPUT,
+			"DreamPicoPort could not determine hardware bus from the input descriptor of InputDevice %d (%s)",
+			id,
+			(preferredHardwareBus == kPreferredHardwareBusNone) ? "missing metadata" : "unknown reason"
+		);
 		return std::nullopt;
 	}
 
