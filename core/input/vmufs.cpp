@@ -70,14 +70,11 @@ namespace vmufs
         return std::string_view(vmsPath).substr(lastSlashPos + 1);
     }
 
-    std::optional<VMSData> VMSFile::GetVMSData()
+    std::optional<VMSData> VMSFile::GetVMSData(std::string& outError)
     {
-        std::string error;
-        auto entry = GetDirectoryEntry(error);
+        auto entry = GetDirectoryEntry(outError);
         if (entry == std::nullopt)
         {
-            // TODO2: propagate out?
-            WARN_LOG(INPUT, i18n::T("VMS load error: %s"), error.c_str());
             return std::nullopt;
         }
 

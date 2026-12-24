@@ -282,7 +282,7 @@ public:
         const std::string_view VMSFilename() const;
 
         // Preferred public interface for accessing the vms content and directory entry.
-        std::optional<VMSData> GetVMSData();
+        std::optional<VMSData> GetVMSData(std::string& outError);
     };
 
     // Accessor for vms file content and associated directory entry.

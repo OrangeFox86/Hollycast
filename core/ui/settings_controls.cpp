@@ -1010,9 +1010,13 @@ public:
 	std::vector<vmufs::VMSFile> vmsFiles;
 };
 
-static float vmsFileButtonWidth()
+static ImVec2 vmsFileButtonSize()
 {
-	return uiScaled(32) + ImGui::GetStyle().FramePadding.x * 2;
+	float scaled32 = uiScaled(32);
+	return ImVec2(
+		scaled32,
+		scaled32 + ImGui::GetTextLineHeight()
+	) + ImGui::GetStyle().FramePadding * 2;
 }
 
 static bool RenderVmsFileIcon(vmufs::VMSData vmsData, std::vector<std::string>& allFileNames, bool& outHovered)
@@ -1023,21 +1027,16 @@ static bool RenderVmsFileIcon(vmufs::VMSData vmsData, std::vector<std::string>& 
 
 	ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
 	std::string sizeInBlocksString = std::to_string(vmsData.GetDirectoryEntry().GetSizeInBlocks());
-	ImVec2 textSize = ImGui::CalcTextSize(sizeInBlocksString.c_str());
-
-	float width = vmsFileButtonWidth();
-	ImVec2 padding = ImGui::GetStyle().FramePadding;
-	float height = uiScaled(32) + padding.y * 2 + textSize.y;
 
 	ImVec2 pos = ImGui::GetCursorScreenPos();
 	ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(1.0f, 1.0f));
-	bool clicked = ImGui::Button(sizeInBlocksString.c_str(), ImVec2(width, height));
+	bool clicked = ImGui::Button(sizeInBlocksString.c_str(), vmsFileButtonSize());
 	outHovered = ImGui::IsItemHovered();
 
 	ImGui::PopStyleVar();
 	ImGui::PopFont();
 
-	ImGui::SetCursorScreenPos(pos + padding);
+	ImGui::SetCursorScreenPos(pos + ImGui::GetStyle().FramePadding);
 	ImguiVmsFileTexture iconTexture(filename, vmsData, 0, &allFileNames);
 	iconTexture.draw(ScaledVec2(32, 32));
 	ImGui::EndGroup();
@@ -1195,21 +1194,33 @@ public:
 		}
 
 		bool first = true;
+		ImVec2 buttonSize = vmsFileButtonSize();
 		for (auto& vmsFile : node.vmsFiles)
 		{
-			std::optional<vmufs::VMSData> vmsData = vmsFile.GetVMSData();
-			if (!vmsData.has_value())
-				continue;
+			ImGui::PushID(vmsFile.VMSPath().c_str());
 
 			if (!first)
-				gui_FlowLine(vmsFileButtonWidth());
+				gui_FlowLine(buttonSize.x);
 
 			first = false;
 
-			bool hovered;
-			RenderVmsFileIcon(*vmsData, textureIDs, hovered);
-			if (hovered)
-				hoveredFile = &vmsFile;
+			std::string error;
+			std::optional<vmufs::VMSData> vmsData = vmsFile.GetVMSData(error);
+			if (!vmsData.has_value())
+			{
+				ImGui::Button("?", buttonSize);
+				if (ImGui::IsItemHovered())
+					hoveredFile = &vmsFile;
+			}
+			else
+			{
+				bool hovered;
+				RenderVmsFileIcon(*vmsData, textureIDs, hovered);
+				if (hovered)
+					hoveredFile = &vmsFile;
+			}
+
+			ImGui::PopID();
 		}
 	}
 
@@ -1266,7 +1277,17 @@ public:
 			{
 				std::string_view filename = hoveredFile->VMSFilename();
 				ImGui::TextUnformatted(filename.data(), filename.data() + filename.size());
-				RenderHoveredVmsFileDescription(hoveredFile->GetVMSData());
+				std::string error;
+				if (auto vmsData = hoveredFile->GetVMSData(error); vmsData.has_value())
+				{
+					RenderHoveredVmsFileDescription(*vmsData);
+				}
+				else
+				{
+					ImGui::PushTextWrapPos();
+					ImGui::TextUnformatted(error.c_str());
+					ImGui::PopTextWrapPos();
+				}
 			}
 			ImGui::PopStyleVar();
 		}
@@ -1376,7 +1397,7 @@ private:
 		for (vmufs::VMSData vmsData : table.GetFiles())
 		{
 			if (!first)
-				gui_FlowLine(vmsFileButtonWidth());
+				gui_FlowLine(vmsFileButtonSize().x);
 
 			first = false;
 
