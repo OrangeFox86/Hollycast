@@ -257,18 +257,18 @@ public:
     {
         friend VMSData;
 
-        std::unique_ptr<u8[]> lazyFileContent;
-        std::string lazyFileError;
-        u8* GetContent(std::string& outError);
-
-        // Buffer which holds the directory entry content inline once it is loaded.
-        std::optional<std::array<u8, DirectoryEntry::Size>> lazyDirEntryContent;
-        std::string lazyDirEntryError;
-
-        // The .vmi contents are converted to directory entry before being exposed to consumers.
-        std::optional<DirectoryEntry> GetDirectoryEntry(std::string& outError);
-
         std::string vmsPath;
+
+        // contentLoaded is set to true when we attempt to load.
+        // fileContent is non-null when load is successful.
+        // If fileContent is null after load, usually a non-empty errorMessage is present,
+        // and dirEntryBuffer should be assumed to be meaningless
+        bool contentLoaded = false;
+        std::unique_ptr<u8[]> fileContent;
+        std::array<u8, DirectoryEntry::Size> dirEntryBuffer;
+        std::string errorMessage;
+
+        void LoadContent();
 
     public:
 

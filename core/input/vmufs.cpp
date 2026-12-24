@@ -70,37 +70,20 @@ namespace vmufs
         return std::string_view(vmsPath).substr(lastSlashPos + 1);
     }
 
-    std::optional<VMSData> VMSFile::GetVMSData(std::string& outError)
-    {
-        auto entry = GetDirectoryEntry(outError);
-        if (entry == std::nullopt)
-        {
-            return std::nullopt;
-        }
-
-        return VMSData(this, *entry);
-    }
-
-    static std::unique_ptr<u8[]> LoadContent(std::string path, u16 sizeInBlocks, std::string& outError)
+    static std::unique_ptr<u8[]> LoadVMSContent(std::string path, u16& outSizeInBlocks, std::string& outError)
     {
         auto file = std::unique_ptr<hostfs::File>(hostfs::storage().openFile(path, "rb"));
         if (file == nullptr)
         {
+            outSizeInBlocks = 0;
             outError = strprintf(i18n::T("Could not open file %s"), path.c_str());
             return nullptr;
         }
 
-        // TODO2: just ignore the size in the vmi file and use the vms file size as source of truth.
-        // This requires propagating out the actual size we found
         s64 fileSize = file->size();
-        s64 actualSizeInBlocks = (fileSize + BlockSize - 1) / BlockSize;
-        if (sizeInBlocks != actualSizeInBlocks)
-        {
-            outError = strprintf(i18n::T("VMS file is malformed: %s"), path.c_str());
-            return nullptr;
-        }
-
-        size_t bufferSize = sizeInBlocks * BlockSize;
+        // round up to nearest block. e.g. a 513-byte file would take 2 512-byte blocks.
+        outSizeInBlocks = (fileSize + BlockSize - 1) / BlockSize;
+        size_t bufferSize = outSizeInBlocks * BlockSize;
         auto data = std::make_unique<u8[]>(bufferSize);
         if (file->read(data.get(), 1, fileSize) != fileSize)
         {
@@ -115,17 +98,6 @@ namespace vmufs
         }
 
         return data;
-    }
-
-    u8* VMSFile::GetContent(std::string& outError)
-    {
-        if (lazyFileContent == nullptr && lazyFileError.empty())
-        {
-            lazyFileContent = LoadContent(vmsPath, GetDirectoryEntry(outError)->GetSizeInBlocks(), lazyFileError);
-        }
-
-        outError = lazyFileError;
-        return lazyFileContent.get();
     }
 
     static u8 BinaryToBCD(u8 value)
@@ -177,35 +149,33 @@ namespace vmufs
         };
     }
 
-    static std::optional<std::array<u8, DirectoryEntry::Size>> LoadDirectoryEntry(std::string vmiPath, std::string& outError)
+    static bool LoadDirectoryEntry(std::string vmiPath, u16 sizeInBlocks, std::array<u8, DirectoryEntry::Size>& buffer, std::string& outError)
     {
-        // TODO2: A corresponding .vmi file being *missing* doesn't necessarily mean something is wrong. No warning there.
-        //
-        // The user might have simply not put one because they don't have one.
-        // It's possible to cook some of the information up and proceed without a vmi file, but it's a future goal.
-        // For now we want to just stick a stub VMSData in the tree, with an associated error message available.
+        // Note: it's not uncommon for user to have a .vms file floating around without a corresponding .vmi.
+        // In the future we could consider adding functionality to cook up the necessary metadata ourselves.
+        // It should probably be clear to user that this is happening if we do that.
         assert(stringEndsWith(vmiPath, ".vmi"));
         auto file = std::unique_ptr<hostfs::File>(hostfs::storage().openFile(vmiPath, "rb"));
         if (file == nullptr)
         {
-            outError = strprintf(i18n::T("Could not open file %s"), vmiPath.c_str());
-            return std::nullopt;
+            outError = strprintf(i18n::T("Could not find VMI file: %s"), vmiPath.c_str());
+            return false;
         }
 
         if (file->size() != VMIInfo::Size)
         {
             outError = strprintf(i18n::T("VMI file is malformed: %s"), vmiPath.c_str());
-            return std::nullopt;
+            return false;
         }
 
         VMIInfo vmiInfo;
         if (file->read(vmiInfo.data.data(), 1, vmiInfo.data.size()) != vmiInfo.data.size())
         {
-            outError = strprintf(i18n::T("Failed to read file %s"), vmiPath.c_str());
-            return std::nullopt;
+            outError = strprintf(i18n::T("Could not read VMI file: %s"), vmiPath.c_str());
+            return false;
         }
 
-        std::array<u8, DirectoryEntry::Size> buffer;
+        // Populate directory entry
         DirectoryEntry entryView(buffer.data());
 
         FileMode mode = vmiInfo.GetFileMode();
@@ -216,30 +186,46 @@ namespace vmufs
         memcpy(entryView.GetRawFilename(), vmiInfo.GetRawVMUFileName(), DirectoryEntry::FilenameLength);
         entryView.SetDate(BinaryToBCD(vmiInfo.GetCreationTime()));
 
-        // Round up to nearest block. e.g. if size were between 513-1024 we would want to use 2 512-byte blocks for it.
-        entryView.SetSizeInBlocks((vmiInfo.GetVMSFileSize() + BlockSize - 1) / BlockSize);
+        // The 'VMSFileSize' field of the vmi is ignored.
+        // The sizeInBlocks we found based on the actual .vms file on disk is the source of truth.
+        entryView.SetSizeInBlocks(sizeInBlocks);
 
         // Note: if the vms doesn't match this convention, then we have no way of really knowing where its header is.
         entryView.SetVMSHeaderBlockOffset(isGame ? 1 : 0);
 
-        return buffer;
+        return true;
     }
 
-    std::optional<DirectoryEntry> VMSFile::GetDirectoryEntry(std::string &outError)
+    void VMSFile::LoadContent()
     {
-        if (lazyDirEntryContent == std::nullopt && lazyDirEntryError.empty())
-        {
-            assert(stringEndsWith(vmsPath, ".vms"));
-            std::string vmiPath = vmsPath;
-            vmiPath.back() = vmiPath.back() == 'S' ? 'I' : 'i'; // cheesy way of changing the file extension to vmi
-            lazyDirEntryContent = LoadDirectoryEntry(vmiPath, lazyDirEntryError);
-        }
+        if (this->contentLoaded)
+            return;
 
-        outError = lazyDirEntryError;
-        if (!lazyDirEntryContent.has_value())
+        this->contentLoaded = true;
+
+        u16 sizeInBlocks;
+        std::unique_ptr<u8[]> fileContent = LoadVMSContent(vmsPath, sizeInBlocks, errorMessage);
+        if (fileContent == nullptr)
+            return;
+
+        assert(stringEndsWith(vmsPath, ".vms"));
+        std::string vmiPath = vmsPath;
+        vmiPath.back() = vmiPath.back() == 'S' ? 'I' : 'i'; // cheesy way of changing the file extension to vmi
+        if (!LoadDirectoryEntry(vmiPath, sizeInBlocks, dirEntryBuffer, errorMessage))
+            return;
+
+        // Both vms and vmi loaded successfully. Indicate this by storing the fileContent in a field
+        this->fileContent = std::move(fileContent);
+    }
+
+    std::optional<VMSData> VMSFile::GetVMSData(std::string& outError)
+    {
+        LoadContent();
+        outError = errorMessage;
+        if (fileContent == nullptr)
             return std::nullopt;
 
-        return DirectoryEntry(lazyDirEntryContent->data());
+        return VMSData(this, DirectoryEntry(dirEntryBuffer.data()));
     }
     // end class VMSFile
 
@@ -261,21 +247,9 @@ namespace vmufs
             return true;
         }
 
-        VMSFile* vmsFile = std::get<VMSFile*>(vmsData->dataSource);
-        std::string error;
-        std::optional<DirectoryEntry> entry = vmsFile->GetDirectoryEntry(error);
-        if (!entry.has_value())
-        {
-            // TODO2: propagate out?
-            WARN_LOG(INPUT, i18n::T("VMS load error: %s"), error.c_str());
-            return false;
-        }
-
         u16 nextBlockID = currentBlockID + 1;
-        if (nextBlockID >= entry->GetSizeInBlocks())
+        if (nextBlockID >= vmsData->GetDirectoryEntry().GetSizeInBlocks())
         {
-            // TODO2: propagate out?
-            WARN_LOG(INPUT, i18n::T("VMS load error: %s"), error.c_str());
             return false;
         }
 
@@ -292,16 +266,8 @@ namespace vmufs
         }
 
         auto vmsFile = std::get<VMSFile*>(vmsData->dataSource);
-        std::string error;
-        u8* content = vmsFile->GetContent(error);
-        if (content == nullptr)
-        {
-            // TODO2: propagate out?
-            WARN_LOG(INPUT, i18n::T("VMS load error: %s"), error.c_str());
-            return nullptr;
-        }
-
-        return &content[currentBlockID * BlockSize];
+        assert(vmsFile->contentLoaded && vmsFile->fileContent != nullptr);
+        return &vmsFile->fileContent[currentBlockID * BlockSize];
     }
 
     DirectoryEntry VMSData::GetDirectoryEntry()
