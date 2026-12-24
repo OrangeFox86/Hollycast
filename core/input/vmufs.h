@@ -178,8 +178,9 @@ public:
 
         u8* GetRawVMUDescription();
         u8* GetRawDreamcastDescription();
-        // Get palette as array of 16 ARGB4444 values.
-        u16* GetRawPalette();
+        u8* GetRawPalette();
+        // Get palette as array of 32-bit RGBA colors.
+        std::array<u32, PaletteLength> GetPalette();
     };
 
     // A date in binary-coded decimal (BCD).

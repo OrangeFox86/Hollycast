@@ -353,10 +353,7 @@ namespace vmufs
             return std::nullopt;
 
         verify(header->GetIconCount() >= 1);
-        u16* rawPalette = header->GetRawPalette();
-        std::array<u32, VMSHeader::PaletteLength> palette{};
-        for (int i = 0; i < VMSHeader::PaletteLength; i++)
-            palette.at(i) = Unpacker4444_32<RGBAPacker>::unpack(rawPalette[i]);
+        auto palette = header->GetPalette();
 
 		// Source data is stored as bytes with 4 bits per pixel. Destination is one array element per pixel.
 		static constexpr int firstChunkSourceSize = BlockSize - VMSHeader::Size;
@@ -415,11 +412,21 @@ namespace vmufs
         return std::string(rawDreamcastDescription, &rawDreamcastDescription[len]);
     }
 
-    // TODO2: This doesn't seem sound endianness-wise.
-    // Yes emu is not compiled for big-endian as far as we know but it's a line I'm trying to hold in this layer
-    u16* VMSHeader::GetRawPalette() { return (u16*)&data[Offset_Palette]; }
+    u8* VMSHeader::GetRawPalette() { return &data[Offset_Palette]; }
 
-	u16 VMSHeader::GetIconCount() { return readUInt16LittleEndian(&data[Offset_IconCount]); }
+    std::array<u32, VMSHeader::PaletteLength> VMSHeader::GetPalette()
+    {
+        u8* rawPalette = GetRawPalette();
+        std::array<u32, PaletteLength> result;
+        for (int i = 0; i < PaletteLength; i++)
+        {
+            u16 color4444 = readUInt16LittleEndian(&rawPalette[i * 2]);
+            result[i] = Unpacker4444_32<RGBAPacker>::unpack(color4444);
+        }
+        return result;
+    }
+
+    u16 VMSHeader::GetIconCount() { return readUInt16LittleEndian(&data[Offset_IconCount]); }
 
 	u16 VMSHeader::GetAnimationSpeed() { return readUInt16LittleEndian(&data[Offset_AnimationSpeed]); }
     // end class VMSHeader
