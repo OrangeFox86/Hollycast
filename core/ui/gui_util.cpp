@@ -256,6 +256,7 @@ ImVec2 gui_centerIn(ImVec2 containerSize, ImVec2 itemSize)
 	return (containerSize - itemSize) / 2;
 }
 
+// Put the next item on the same line, unless there is not enough horizontal space for it
 void gui_FlowLine(float nextItemWidth)
 {
 	ImGui::SameLine();
