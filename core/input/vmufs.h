@@ -99,7 +99,8 @@ namespace vmufs
         bool operator!=(FileSystem& other);
         std::string Description();
 
-        // TODO2: What will save look like?
+        // https://github.com/OrangeFox86/Hollycast/issues/111
+        // What will save look like?
         // - return a work list which has a "workUntil()..." or similar API, and a 'float progress()' API.
         // - because our cache is updated at the same time that we send any writes, the device is not treated as refreshed internally.
         // - after we are done we do fire the signal to logically reconnect the device to the DC, though.
