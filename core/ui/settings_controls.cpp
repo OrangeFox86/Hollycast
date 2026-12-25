@@ -1226,7 +1226,10 @@ public:
 		if (!begin)
 			return;
 
-		if (ImGui::Button(T("Done")))
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0, 8.0));
+		bool done = ImGui::Button(T("Done"));
+		ImGui::PopStyleVar();
+		if (done)
 		{
 			Close();
 			ImGui::EndPopup();
@@ -1441,8 +1444,8 @@ public:
 			return;
 		}
 
-		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0, 8.0));
 		ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0, 8.0));
 		bool closeClicked = ImGui::Button(T("Done"));
 		ImGui::SameLine();
 
@@ -1455,9 +1458,10 @@ public:
 		bool deleteClicked = ImGui::Button(T("Delete"));
 		ImGui::EndDisabled();
 
+		ImGui::PopStyleVar();
+
 		vmsListPopup.Render();
 		ImGui::PopFont();
-		ImGui::PopStyleVar();
 
 		if (ImGui::BeginChild("vmuList", ScaledVec2(150, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling))
 		{
