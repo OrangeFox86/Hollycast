@@ -589,9 +589,56 @@ namespace vmufs
     bool FileSystem::operator!=(FileSystem& other) { return vmuDevice != other.vmuDevice; }
 
 	std::string FileSystem::Description() { return vmuDevice == nullptr ? "No device" : vmuDevice->description(); }
+
+    void FileSystem::Delete(DirectoryEntry entry)
+    {
+        // TODO2:
+        // - Clear directory entry.
+        // - Write containing block of the entry.
+        // - 
+        u16 directoryBlockID = 0xffff;
+        DirectoryTable table = GetDirectoryTable();
+        for (auto tableIter = table.begin(), end = table.end(); tableIter != end; ++tableIter)
+        {
+            auto existingEntry = *tableIter;
+            if (existingEntry.has_value() && entry.IsSameAs(*existingEntry))
+            {
+                directoryBlockID = tableIter.CurrentBlockID();
+                break;
+            }
+        }
+
+        if (directoryBlockID == 0xffff)
+        {
+            ERROR_LOG(INPUT, "VMU device does not contain entry %s", entry.GetFilename().c_str());
+            return;
+        }
+
+        auto fatBlock = GetFATBlock();
+        if (!fatBlock.has_value())
+        {
+            ERROR_LOG(INPUT, "Failed to read FAT block");
+            return;
+        }
+
+        u16 blockID = entry.GetStartFAT();
+        do
+        {
+            u16 nextBlockID = fatBlock->GetSuccessorBlockID(blockID);
+            fatBlock->SetSuccessorBlockID(blockID, FAT_Unallocated);
+            blockID = nextBlockID;
+        } while (blockID != FAT_LastInFile);
+        entry.Clear();
+    }
     // end class FileSystem
 
     // begin class DirectoryTable::Iterator
+    u16 DirectoryTable::Iterator::CurrentBlockID()
+    {
+        int blockOffset = index / EntriesPerBlock;
+        int blockID = DirectoryTableLastBlockID - blockOffset;
+        return blockID;
+    }
     std::optional<DirectoryEntry> DirectoryTable::Iterator::operator*()
     {
         verify(index < EndIndex);
@@ -608,8 +655,7 @@ namespace vmufs
         //    │ e2            │
         //    │ e3            │
         //    └───────────────┘
-        int blockOffset = index / EntriesPerBlock;
-        int blockID = DirectoryTableLastBlockID - blockOffset;
+        int blockID = CurrentBlockID();
         u8* block = fileSystem->GetBlock(blockID);
         if (block == nullptr)
             return std::nullopt;

@@ -99,6 +99,8 @@ namespace vmufs
         bool operator!=(FileSystem& other);
         std::string Description();
 
+        void Delete(DirectoryEntry entry);
+
         // TODO2: What will save look like?
         // - return a work list which has a "workUntil()..." or similar API, and a 'float progress()' API.
         // - because our cache is updated at the same time that we send any writes, the device is not treated as refreshed internally.
@@ -246,6 +248,9 @@ public:
         // Note: this is generally 0 for data files, 1 for game files.
         u16 GetVMSHeaderBlockOffset();
         void SetVMSHeaderBlockOffset(u16 value);
+
+        bool IsSameAs(DirectoryEntry& other) { return data == other.data; }
+        void Clear() { memset(data, 0, Size); }
 
     private:
         u8* GetRawDate();
@@ -399,6 +404,7 @@ public:
             Iterator(FileSystem* fileSystem, int index) : fileSystem(fileSystem), index(index) { }
 
             std::optional<DirectoryEntry> operator*();
+            u16 CurrentBlockID();
             Iterator& operator++();
             bool operator!=(Iterator& other);
         };
