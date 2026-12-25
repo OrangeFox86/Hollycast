@@ -200,6 +200,21 @@ std::string strprintf(const char *format, Args ... args)
 	return out;
 }
 
+// Case-insensitive EndsWith check (suitable for checking file extensions etc)
+static inline bool stringEndsWith(std::string_view str, std::string_view suffix)
+{
+	if (suffix.size() > str.size())
+		return false;
+
+	return std::equal(
+		suffix.rbegin(), suffix.rend(),
+		str.rbegin(),
+		[](u8 a, u8 b) {
+			return std::tolower(a) == std::tolower(b);
+		}
+	);
+}
+
 namespace hostfs {
 class File;
 }

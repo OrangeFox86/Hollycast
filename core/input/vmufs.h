@@ -24,20 +24,25 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <variant>
 #include <vector>
+#include "oslib/storage.h"
 #include "hw/maple/maple_devs.h"
 #include "hw/maple/maple_if.h"
 #include "types.h"
+#include "stdclass.h"
 
 namespace vmufs
 {
     // General pattern in this file:
     // - 'FileSystem' internally caches blocks from the underlying device. Its associated APIs can pass around pointers to those blocks.
-    // - Other classes are thin wrappers around the FileSystem or aforementioned pointers. They can be passed by value if desired.
+    // - 'VMSFile' internally caches content of a .vmi+.vms file pair.
+    // - Other classes are thin wrappers around the above types or pointers to memory owned by the above types. They can be passed by value if desired.
     // - Other class methods allow interpreting the data. Conversion is performed "on demand".
 
     class VMSHeader;
     class DirectoryEntry;
+    class VMSData;
     class FATBlock;
     class RootBlock;
     class DirectoryTable;
@@ -80,7 +85,7 @@ namespace vmufs
 
         //! Returns nullptr on failure to get the block.
         u8* GetBlock(u16 blockID);
-        std::optional<VMSHeader> GetVMSHeader(DirectoryEntry entry);
+        VMSData GetVMSData(DirectoryEntry entry);
         DirectoryTable GetDirectoryTable();
         std::optional<FATBlock> GetFATBlock();
         std::optional<RootBlock> GetRootBlock();
@@ -93,6 +98,19 @@ namespace vmufs
         void ClearCachedBlocks();
         bool operator!=(FileSystem& other);
         std::string Description();
+
+        // https://github.com/OrangeFox86/Hollycast/issues/111
+        // What will save look like?
+        // - return a work list which has a "workUntil()..." or similar API, and a 'float progress()' API.
+        // - because our cache is updated at the same time that we send any writes, the device is not treated as refreshed internally.
+        // - after we are done we do fire the signal to logically reconnect the device to the DC, though.
+        // - the work list can be "pumped" until enough wall clock time passes that we wish to stop.
+        // - consumer approach: 'WorkUntil(allotedTime); RenderProgress();'.
+        // - failure *usually* will be an upfront expression that preconditions are not met.
+        // - failure mid-task could leave the card in a bad state.
+        // - Need to check for sufficient space, and estimate how many writes need to be done.
+        //    - Includes writes of data files, as well as moves of pre-existing data blocks to make room for game, if applicable.
+
     };
 
     enum class FileCopyProtection : u8
@@ -130,31 +148,18 @@ namespace vmufs
     static constexpr u16 FAT_LastInFile = 0xfffa;
 
     // https://vmudev.net/formats.html#formats_vms_header
+    // View over the 128-byte VMS header.
     class VMSHeader
     {
-        FileSystem* fileSystem;
-        const u16 blockID;
-        u8* const firstBlock;
+        u8* const data;
 public:
-        // Create from a pointer to start of the VMS header.
-        VMSHeader(FileSystem* fileSystem, u16 blockID, u8* firstBlock) : fileSystem(fileSystem), blockID(blockID), firstBlock(firstBlock)
-        {
-            verify(firstBlock != nullptr);
-        }
+        // Create from a pointer to VMS header data.
+        VMSHeader(u8* data) : data(data) {}
 
-        static constexpr int HeaderSize = 0x80;
-        static constexpr int IconSizeBytes = 0x200; // Size of a single icon bitmap. (4 bits per pixel)
-        static constexpr int IconSizePixels = IconSizeBytes * 2;
+        static constexpr int Size = 0x80;
+
         static constexpr int PaletteLengthBytes = 0x20;
         static constexpr int PaletteLength = 0x10;
-
-        std::string GetVMUDescription();
-        std::string GetDreamcastDescription();
-        u16 GetIconCount();
-        u16 GetAnimationSpeed();
-        // Write 32x32 icon to 32-bit RGBA buffer
-        std::optional<std::array<u32, IconSizePixels>> ReadIconData();
-private:
         static constexpr int Offset_VMUDescription = 0;
         static constexpr int VMUDescriptionLength = 0x10;
         static constexpr int Offset_DreamcastDescription = 0x10;
@@ -167,16 +172,32 @@ private:
         static constexpr int Offset_DataBytes = 0x48;
         static constexpr int Offset_Palette = 0x60;
 
+        std::string GetVMUDescription();
+        std::string GetDreamcastDescription();
+        u16 GetIconCount();
+        u16 GetAnimationSpeed();
+
         u8* GetRawVMUDescription();
         u8* GetRawDreamcastDescription();
-        // Get palette as array of 16 ARGB4444 values.
-        u16* GetRawPalette();
+        u8* GetRawPalette();
+        // Get palette as array of 32-bit RGBA colors.
+        std::array<u32, PaletteLength> GetPalette();
     };
 
     // A date in binary-coded decimal (BCD).
+    // BCD is 4 bits per decimal digit, so each u8 has range 0-99.
     struct BCDDate
     {
         u8 century, year, month, day, hour, minute, second;
+        // 0=Mon thru 6=Sun
+        u8 week_day;
+    };
+
+    // A date in binary.
+    struct BinaryDate
+    {
+        u16 year;
+        u8 month, day, hour, minute, second;
         // 0=Mon thru 6=Sun
         u8 week_day;
     };
@@ -190,27 +211,6 @@ public:
 
         static constexpr int Size = 0x20; // 32
 
-        FileType GetFileType();
-        void SetFileType(FileType value);
-
-        std::string GetFileTypeString();
-
-        FileCopyProtection GetFileCopyProtection();
-        void SetFileCopyProtection(FileCopyProtection value);
-
-        u16 GetStartFAT();
-        void SetStartFAT(u16 value);
-
-        std::string GetFilename();
-
-        BCDDate GetDate();
-
-        u16 GetSizeInBlocks();
-        void SetSizeInBlocks(u16 value);
-
-        // Note: this is generally 0 for data files, 1 for game files.
-        u16 GetVMSHeaderBlockOffset();
-private:
         static constexpr int Offset_FileType = 0;
         static constexpr int Offset_CopyProtection = 1;
         static constexpr int Offset_StartFAT = 2;
@@ -224,8 +224,104 @@ private:
         static constexpr int Offset_SizeInBlocks = 0x18;
         static constexpr int Offset_VMSHeaderBlockOffset = 0x1a;
 
+        FileType GetFileType();
+        void SetFileType(FileType value);
+
+        std::string GetFileTypeString();
+
+        FileCopyProtection GetFileCopyProtection();
+        void SetFileCopyProtection(FileCopyProtection value);
+
+        u16 GetStartFAT();
+        void SetStartFAT(u16 value);
+
         u8* GetRawFilename();
+        std::string GetFilename();
+
+        BCDDate GetDate();
+        void SetDate(BCDDate date);
+
+        u16 GetSizeInBlocks();
+        void SetSizeInBlocks(u16 value);
+
+        // Note: this is generally 0 for data files, 1 for game files.
+        u16 GetVMSHeaderBlockOffset();
+        void SetVMSHeaderBlockOffset(u16 value);
+
+    private:
         u8* GetRawDate();
+    };
+
+    // Represents a .vmi+.vms file on disk.
+    // Lazy-initializes and owns storage of the file contents.
+    class VMSFile
+    {
+        friend VMSData;
+
+        std::string vmsPath;
+
+        // contentLoaded is set to true when we attempt to load.
+        // fileContent is non-null when load is successful.
+        // If fileContent is null after load, usually a non-empty errorMessage is present,
+        // and dirEntryBuffer should be assumed to be meaningless
+        bool contentLoaded = false;
+        std::unique_ptr<u8[]> fileContent;
+        std::array<u8, DirectoryEntry::Size> dirEntryBuffer;
+        std::string errorMessage;
+
+        void LoadContent();
+
+    public:
+
+        VMSFile(std::string vmsPath) : vmsPath(vmsPath)
+        {
+            verify(stringEndsWith(vmsPath, ".vms"));
+        }
+
+        // Path to the .vms file.
+        const std::string& VMSPath() const { return vmsPath; }
+        const std::string_view VMSFilename() const;
+
+        // Preferred public interface for accessing the vms content and directory entry.
+        std::optional<VMSData> GetVMSData(std::string& outError);
+    };
+
+    // Accessor for vms file content and associated directory entry.
+    // Does not own the underlying memory. User must ensure that the 'dataSource' outlives this instance.
+    class VMSData
+    {
+        std::variant<FileSystem*, VMSFile*> dataSource;
+        DirectoryEntry directoryEntry;
+
+    public:
+        VMSData(std::variant<FileSystem*, VMSFile*> dataSource, DirectoryEntry directoryEntry) : dataSource(dataSource), directoryEntry(directoryEntry) {}
+
+        class Reader
+        {
+            VMSData* vmsData;
+            u16 currentBlockID;
+
+        public:
+            Reader(VMSData* vmsData) : vmsData(vmsData), currentBlockID(vmsData->GetDirectoryEntry().GetStartFAT()) {}
+
+            // If there is a next block, advances the reader to it and returns true. Otherwise, returns false.
+            bool MoveNext();
+            // Get pointer to current block. Can be nullptr on a failed read.
+            // Valid to use if either MoveNext has not been called yet,
+            // or, the most recent call to MoveNext returned true.
+            u8* GetCurrentBlock();
+        };
+
+        // Gets a reader positioned on the first block of the VMS data.
+        Reader GetReader() { return Reader(this); }
+
+        DirectoryEntry GetDirectoryEntry();
+        std::optional<VMSHeader> GetHeader();
+
+        static constexpr int IconSizeBytes = 0x200; // Size of a single icon bitmap. (4 bits per pixel)
+        static constexpr int IconSizePixels = IconSizeBytes * 2;
+        // Write 32x32 icon to 32-bit RGBA buffer
+        std::optional<std::array<u32, IconSizePixels>> ReadIconData();
     };
 
     // View over the FAT block.
@@ -252,7 +348,6 @@ public:
         // Gets the custom color if this VMU is using one.
         // Note: this is meant to interop well with ImU32 from ImGui
         std::optional<u32> GetCustomColor();
-        void SetCustomColor(std::optional<u32> color);
     private:
         // Get a pointer to the magic number which identifies the root block.
         u8* GetMagic();
@@ -312,6 +407,77 @@ public:
         Iterator begin();
         Iterator end();
 
-        std::vector<DirectoryEntry> GetFiles();
+        std::vector<VMSData> GetFiles();
+    };
+
+    // This is a flags enum. Therefore it is not declared using enum class.
+    enum FileMode : u16
+    {
+        FileMode_CopyProtected = 1,
+        FileMode_Game = 2,
+    };
+
+    // https://vmudev.net/formats.html#formats_vmi
+    class VMIInfo
+    {
+    public:
+        static constexpr int Size = 0x6c; // 108
+        std::array<u8, Size> data;
+
+        static constexpr int ChecksumOffset = 0;
+        static constexpr int ChecksumSize = 4;
+
+        static constexpr int DescriptionOffset = 4;
+        static constexpr int DescriptionSize = 0x20;
+
+        static constexpr int CopyrightOffset = 0x24;
+        static constexpr int CopyrightSize = 0x20;
+
+        static constexpr int CreationTimeOffset = 0x44;
+        static constexpr int CreationTimeSize = 8;
+
+        static constexpr int VersionOffset = 0x4c;
+        static constexpr int FileNumberOffset = 0x4e;
+
+        static constexpr int VmsResourceNameOffset = 0x50;
+        static constexpr int VmsResourceNameSize = 8;
+
+        static constexpr int VmuFileNameOffset = 0x58;
+        static constexpr int VmuFileNameSize = 0xc;
+
+        static constexpr int FileModeOffset = 0x64;
+        static constexpr int FileModeSize = 0x64;
+        // 2 bytes after FileMode are unused/undocumented
+
+        static constexpr int FileSizeOffset = 0x68;
+        static constexpr int FileSizeSize = 4;
+
+        static std::optional<VMIInfo> Load(std::string path);
+
+        u32 GetChecksum();
+        u8* GetRawDescription();
+        std::string GetDescription();
+
+        u8* GetRawCopyright();
+        // Copyright string. Not stored in the vmu image. This is often just a description of the tool which generated the vmi file.
+        std::string GetCopyright();
+
+        u8* GetRawCreationTime();
+        BinaryDate GetCreationTime();
+
+        u16 GetVersion();
+        u16 GetFileNumber();
+
+        // Filename of the companion .VMS in the same directory.
+        // Note: we ignore this and just use the vmi's filename on disk, changing extension to '.vms'.
+        u8* GetRawVMSResourceName();
+
+        u8* GetRawVMUFileName();
+        std::string GetVMUFileName();
+
+        FileMode GetFileMode();
+
+        // Size of the companion .VMS image in bytes.
+        u32 GetVMSFileSize();
     };
 }
