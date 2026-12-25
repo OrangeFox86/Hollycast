@@ -592,10 +592,11 @@ namespace vmufs
 
     void FileSystem::Delete(DirectoryEntry entry)
     {
-        // TODO2:
-        // - Clear directory entry.
-        // - Write containing block of the entry.
-        // - 
+        // Deletion involves the following steps:
+        // - Mark the file's FAT blocks as available.
+        // - Clear the directory entry.
+        // Only the FAT block and containing block of the directory entry need to be written as part of this
+
         u16 directoryBlockID = 0xffff;
         DirectoryTable table = GetDirectoryTable();
         for (auto tableIter = table.begin(), end = table.end(); tableIter != end; ++tableIter)
@@ -622,13 +623,15 @@ namespace vmufs
         }
 
         u16 blockID = entry.GetStartFAT();
-        do
+        while (blockID < BlocksCount)
         {
             u16 nextBlockID = fatBlock->GetSuccessorBlockID(blockID);
             fatBlock->SetSuccessorBlockID(blockID, FAT_Unallocated);
             blockID = nextBlockID;
-        } while (blockID != FAT_LastInFile);
+        }
         entry.Clear();
+
+        // TODO2: send the actual write commands to device.
     }
     // end class FileSystem
 
