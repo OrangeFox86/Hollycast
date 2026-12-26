@@ -92,15 +92,21 @@ bool GamepadDevice::handleButtonInput(int port, DreamcastKey key, bool pressed)
 		{
 		case EMU_BTN_MENU:
 			if (pressed)
-				gui_open_settings();
+				gui_runOnUiThread([]() {
+					gui_open_settings();
+				});
 			break;
 		case EMU_BTN_ESCAPE:
 			if (pressed)
-				dc_exit();
+				gui_runOnUiThread([]() {
+					dc_exit();
+				});
 			break;
 		case EMU_BTN_PAUSE:
 			if (pressed)
-				gui_togglePause();
+				gui_runOnUiThread([]() {
+					gui_togglePause();
+				});
 			break;
 		case EMU_BTN_FFORWARD:
 			if (pressed && !gui_is_open())
@@ -108,11 +114,15 @@ bool GamepadDevice::handleButtonInput(int port, DreamcastKey key, bool pressed)
 			break;
 		case EMU_BTN_LOADSTATE:
 			if (pressed)
-				gui_loadState();
+				gui_runOnUiThread([]() {
+					gui_loadState();
+				});
 			break;
 		case EMU_BTN_SAVESTATE:
 			if (pressed)
-				gui_saveState();
+				gui_runOnUiThread([]() {
+					gui_saveState();
+				});
 			break;
 		case EMU_BTN_NEXTSLOT:
 			if (pressed)
@@ -124,11 +134,15 @@ bool GamepadDevice::handleButtonInput(int port, DreamcastKey key, bool pressed)
 			break;
 		case EMU_BTN_LOADSTATE_RAM:
 			if (pressed)
-				gui_loadState(true);
+				gui_runOnUiThread([]() {
+					gui_loadState(true);
+				});
 			break;
 		case EMU_BTN_SAVESTATE_RAM:
 			if (pressed)
-				gui_saveState(true, true);
+				gui_runOnUiThread([]() {
+					gui_saveState(true, true);
+				});
 			break;
 		case EMU_BTN_SCREENSHOT:
 			if (pressed)
@@ -346,6 +360,7 @@ bool GamepadDevice::detectAxis(u32 code, int value)
 //
 bool GamepadDevice::gamepad_axis_input(u32 code, int value)
 {
+	lastRawAxisValues[code] = value;
 	if (detectAxis(code, value))
 		return true;
 
@@ -584,7 +599,7 @@ void GamepadDevice::load_system_mappings()
 
 std::string GamepadDevice::make_mapping_filename(bool instance, int system, bool perGame /* = false */)
 {
-	std::string mapping_file = api_name() + "_" + name();
+	std::string mapping_file = api_name() + "_" + getRawName();
 	if (instance)
 		mapping_file += "-" + _unique_id;
 	if (perGame && !settings.content.gameId.empty())
@@ -768,6 +783,8 @@ void GamepadDevice::detectInput(bool combo, input_detected_cb input_changed)
 	_detection_start_time = getTimeMs() + 200;
 	detectionInputs.clear();
 	detectingAxes.clear();
+	for (const auto& [code, value] : lastRawAxisValues)
+		detectingAxes.emplace(code, value);
 }
 
 void GamepadDevice::Register(const std::shared_ptr<GamepadDevice>& gamepad)
@@ -898,4 +915,9 @@ void GamepadDevice::RampAnalog()
 	Lock _(_gamepads_mutex);
 	for (auto& gamepad : _gamepads)
 		gamepad->rampAnalog();
+}
+
+void GamepadDevice::setTranslatableName(const char *name) {
+	rawName = name;
+	_name = i18n::Ts(name);
 }
