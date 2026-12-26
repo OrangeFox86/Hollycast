@@ -115,9 +115,10 @@ struct PipelineShader
 	bool trilinear;
 	int palette;	// 1 if nearest, 2 if bilinear
 	bool naomi2;
-	bool divPosZ;
+	bool scalePos;
 	bool dithering;
 	bool secAccum;
+	u32 uniformSerialId;
 };
 
 class GlBuffer
@@ -182,6 +183,8 @@ public:
 		texture = 0;
 		return t;
 	}
+	// Replace the color texture, keeping the framebuffer and its depth buffer
+	void attachTexture(GLuint newTexture);
 	GLuint getFramebuffer() const { return framebuffer; }
 	GLuint getDepthBuffer() const { return depthBuffer; }
 
@@ -233,6 +236,7 @@ struct gl_ctx
 	struct
 	{
 		GLuint program;
+		bool scalePos;
 
 		GLint depth_scale;
 		GLint sp_ShaderColor;
@@ -402,10 +406,21 @@ PipelineShader *GetProgram(bool cp_AlphaTest, bool pp_InsideClipping,
 		u32 pp_FogCtrl, bool pp_Gouraud, bool pp_BumpMap, bool fog_clamping, bool trilinear,
 		int palette, bool naomi2, bool dithering, bool secAccum);
 
-GLuint gl_CompileShader(const char* shader, GLuint type);
 GLuint gl_CompileAndLink(const char *vertexShader, const char *fragmentShader);
-bool CompilePipelineShader(PipelineShader* s);
 extern const char* GouraudSource;
+void glCreateModVolShaders();
+
+template <typename Shader>
+void glUpdateModVolScale(Shader& shader)
+{
+	bool scalePos = !settings.platform.isNaomi2() && config::ScaleVertexPos;
+	if (shader.scalePos != scalePos)
+	{
+		glcache.DeleteProgram(shader.program);
+		shader.program = 0;
+		shader.scalePos = scalePos;
+	}
+}
 
 extern struct ShaderUniforms_t
 {
@@ -426,35 +441,9 @@ extern struct ShaderUniforms_t
 	} base_clipping;
 	bool dithering;
 	float ditherDivisor[4];
+	u32 serialId;
 
-	void Set(const PipelineShader* s)
-	{
-		if (s->cp_AlphaTestValue!=-1)
-			glUniform1f(s->cp_AlphaTestValue,PT_ALPHA);
-
-		if (s->depth_scale!=-1)
-			glUniform4fv( s->depth_scale, 1, depth_coefs);
-
-		if (s->sp_FOG_DENSITY!=-1)
-			glUniform1f( s->sp_FOG_DENSITY,fog_den_float);
-
-		if (s->sp_FOG_COL_RAM!=-1)
-			glUniform3fv( s->sp_FOG_COL_RAM, 1, ps_FOG_COL_RAM);
-
-		if (s->sp_FOG_COL_VERT!=-1)
-			glUniform3fv( s->sp_FOG_COL_VERT, 1, ps_FOG_COL_VERT);
-
-		if (s->fog_clamp_min != -1)
-			glUniform4fv(s->fog_clamp_min, 1, fog_clamp_min);
-		if (s->fog_clamp_max != -1)
-			glUniform4fv(s->fog_clamp_max, 1, fog_clamp_max);
-
-		if (s->ndcMat != -1)
-			glUniformMatrix4fv(s->ndcMat, 1, GL_FALSE, &ndcMat[0][0]);
-
-		if (s->ditherDivisor != -1)
-			glUniform4fv(s->ditherDivisor, 1, ditherDivisor);
-	}
+	void Set(PipelineShader* s);
 
 } ShaderUniforms;
 

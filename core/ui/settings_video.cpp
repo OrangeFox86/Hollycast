@@ -141,9 +141,28 @@ void gui_settings_video()
 	const char* preview = ComboBox2Col::Preview(renderer, { T("Per Triangle"), T("Per Strip"), T("Per Pixel") });
     if (ComboBox2Col::BeginCombo(T("Transparent Sorting"), preview))
     {
+<<<<<<< HEAD
     	ComboBox2Col::Selectable(T("Per Triangle"), &renderer, 0, T("Sort transparent polygons per triangle. Fast but may produce graphical glitches"));
     	ComboBox2Col::Selectable(T("Per Strip"), &renderer, 1, T("Sort transparent polygons per strip. Faster but may produce graphical glitches"));
 
+=======
+		const bool has_per_pixel = GraphicsContext::Instance()->hasPerPixel();
+    	int renderer = perPixel ? 2 : config::PerStripSorting ? 1 : 0;
+    	ImGui::Columns(has_per_pixel ? 3 : 2, "renderers", false);
+    	{
+    		DisabledScope _(config::PerStripSorting.isReadOnly() && config::PerStripSorting);
+        	ImGui::RadioButton(T("Per Triangle"), &renderer, 0);
+    	}
+        ImGui::SameLine();
+        ShowHelpMarker(T("Sort transparent polygons per triangle. Fast but may produce graphical glitches"));
+    	ImGui::NextColumn();
+    	{
+    		DisabledScope _(config::PerStripSorting.isReadOnly() && !config::PerStripSorting);
+        	ImGui::RadioButton(T("Per Strip"), &renderer, 1);
+    	}
+        ImGui::SameLine();
+        ShowHelpMarker(T("Sort transparent polygons per strip. Faster but may produce graphical glitches"));
+>>>>>>> flycast/dev
         if (has_per_pixel)
         {
         	ComboBox2Col::Selectable(T("Per Pixel"), &renderer, 2, T("Sort transparent polygons per pixel. Slower but accurate"));
@@ -287,7 +306,7 @@ void gui_settings_video()
 		OptionCheckbox(T("Widescreen Game Cheats"), config::WidescreenGameHacks,
     			T("Modify the game so that it displays in 16:9 anamorphic format and use horizontal screen stretching. Only some games are supported."));
 		{
-			DisabledScope scope(config::SuperWidescreen);
+			DisabledScope scope(config::SuperWidescreen && config::Widescreen);
 			OptionCheckbox(T("Stretch to Fill"), config::StretchToFill,
 					T("Stretch the screen to fill the entire screen or window."));
 		}
@@ -354,8 +373,8 @@ void gui_settings_video()
     			T("Useful to avoid flashing screen or glitchy videos. Not recommended on slow platforms"));
     	OptionCheckbox(T("Fix Upscale Bleeding Edge"), config::FixUpscaleBleedingEdge,
     			T("Helps with texture bleeding case when upscaling. Disabling it can help if pixels are warping when upscaling in 2D games (MVC2, CVS, KOF, etc.)"));
-    	OptionCheckbox(T("Native Depth Interpolation"), config::NativeDepthInterpolation,
-    			T("Helps with texture corruption and depth issues on AMD GPUs. Can also help Intel GPUs in some cases."));
+    	OptionCheckbox(T("Scale Vertex Position"), config::ScaleVertexPos,
+    			T("Helps with texture corruption and depth issues on AMD and Mali GPUs. Can also help other GPUs in some cases."));
     	OptionCheckbox(T("Copy Rendered Textures to VRAM"), config::RenderToTextureBuffer,
     			T("Copy rendered-to textures back to VRAM. Slower but accurate"));
 		const std::array<int, 5> aniso{ 1, 2, 4, 8, 16 };

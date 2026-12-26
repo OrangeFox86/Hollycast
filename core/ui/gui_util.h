@@ -395,6 +395,7 @@ class Toast
 public:
 	void show(const std::string& title, const std::string& message, u32 durationMs);
 	bool draw();
+	void clear();
 
 private:
 	static constexpr u64 START_ANIM_TIME = 500;
@@ -421,4 +422,30 @@ bool InputTextMultiline(const char* label, char* buf, size_t buf_size, const ImV
 struct TextFilter : public ImGuiTextFilter
 {
 	bool Draw(const char* label = "Filter (inc,-exc)", float width = 0.0f);
+};
+
+class DeferredRunner
+{
+public:
+	void runLater(std::function<void()> func)
+	{
+		LockGuard _(mutex);
+		tasks.push_back(func);
+	}
+	void execTasks()
+	{
+		std::vector<std::function<void()>> localTasks;
+		{
+			LockGuard _(mutex);
+			std::swap(localTasks, tasks);
+		}
+		for (auto& func : localTasks)
+			func();
+	}
+
+private:
+	using LockGuard = std::lock_guard<std::mutex>;
+
+	std::vector<std::function<void()>> tasks;
+	std::mutex mutex;
 };

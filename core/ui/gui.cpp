@@ -94,7 +94,12 @@ static std::recursive_mutex guiMutex;
 using LockGuard = std::lock_guard<std::recursive_mutex>;
 
 static Toast toast;
+<<<<<<< HEAD
 static ScheduledThreadRunner<std::chrono::steady_clock::time_point> uiThreadRunner;
+=======
+DeferredRunner uiRunner;
+static void resetNotification();
+>>>>>>> flycast/dev
 
 static void emuEventCallback(Event event, void *)
 {
@@ -201,7 +206,6 @@ void gui_updateStyle()
 	static float uiScale;
 
 	verify(inited);
-	uiThreadRunner.init();
 
 #if !defined(TARGET_UWP) && !defined(__SWITCH__)
 	const float dpiScale = std::max(1.f, settings.display.dpi / 100.f * 0.75f);
@@ -465,6 +469,7 @@ void gui_open_settings()
 
 void gui_start_game(const std::string& path)
 {
+	resetNotification();
 	const LockGuard lock(guiMutex);
 	if (gui_state != GuiState::Main && gui_state != GuiState::Closed && gui_state != GuiState::Commands
 			&& gui_state != GuiState::Pause)
@@ -481,10 +486,10 @@ void gui_start_game(const std::string& path)
 void gui_stop_game(const std::string& message)
 {
 	const LockGuard lock(guiMutex);
+	emu.unloadGame();
 	if (!commandLineStart)
 	{
 		// Exit to main menu
-		emu.unloadGame();
 		gui_setState(GuiState::Main);
 		reset_vmus();
 		if (!message.empty())
@@ -801,6 +806,13 @@ static std::string get_notification()
 	if (!osd_message.empty() && getTimeMs() >= osd_message_end)
 		osd_message.clear();
 	return osd_message;
+}
+
+static void resetNotification()
+{
+	toast.clear();
+	std::lock_guard<std::mutex> _(osd_message_mutex);
+	osd_message.clear();
 }
 
 static void drawPauseIcon()
@@ -1430,7 +1442,10 @@ void gui_display_ui()
 	error_popup();
     ImGui::Render();
 	gui_endFrame(gui_open);
+<<<<<<< HEAD
 	uiThreadRunner.execTasks(std::chrono::steady_clock::now());
+=======
+>>>>>>> flycast/dev
 	ImguiFileTexture::resetLoadCount();
 	ImguiVmsFileTexture::deleteTextures();
 
@@ -1499,7 +1514,10 @@ void gui_draw_osd()
 		lua::overlay();
 	vgamepad::draw();
     ImGui::Render();
+<<<<<<< HEAD
 	uiThreadRunner.execTasks(std::chrono::steady_clock::now());
+=======
+>>>>>>> flycast/dev
 }
 
 void gui_display_osd() {
@@ -1692,7 +1710,7 @@ std::string gui_getCurGameBoxartUrl()
 }
 
 void gui_runOnUiThread(std::function<void()> function) {
-	uiThreadRunner.runOnThread(function);
+	uiRunner.runLater(function);
 }
 
 void gui_runOnUiThread(const std::chrono::steady_clock::time_point& tp, const std::function<void()>& function) {

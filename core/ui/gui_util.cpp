@@ -1323,7 +1323,15 @@ bool Toast::draw()
 	return true;
 }
 
+<<<<<<< HEAD
 std::string middleEllipsis(std::string s, float width)
+=======
+void Toast::clear() {
+	endTime = 0;
+}
+
+std::string middleEllipsis(const std::string& s, float width)
+>>>>>>> flycast/dev
 {
 #ifdef _WIN32
 	const char* home = std::getenv("USERPROFILE");
