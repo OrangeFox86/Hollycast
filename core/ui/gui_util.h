@@ -449,3 +449,44 @@ private:
 	std::vector<std::function<void()>> tasks;
 	std::mutex mutex;
 };
+
+template <typename TimePointType = std::chrono::steady_clock::time_point>
+class ScheduledDeferredRunner : protected DeferredRunner
+{
+public:
+	using DeferredRunner::runLater;
+
+	void runLater(const TimePointType& tp, const std::function<void()>& func)
+	{
+		std::lock_guard _(scheduledTasksMutex);
+		scheduledTasks.insert({tp, func});
+	}
+
+	void execTasks(const TimePointType& tp)
+	{
+		// Execute all base tasks
+		DeferredRunner::execTasks();
+
+		// Execute all scheduled tasks
+		std::multimap<TimePointType, std::function<void()>> localTasks;
+		{
+			std::lock_guard _(scheduledTasksMutex);
+			while (!scheduledTasks.empty() && scheduledTasks.begin()->first <= tp)
+			{
+				auto node = scheduledTasks.extract(scheduledTasks.begin());
+				localTasks.insert(std::move(node));
+			}
+		}
+		for (auto& [tp, func] : localTasks)
+			func();
+	}
+
+private:
+	// execTasks must publicly be given a time point (see overload above)
+	using DeferredRunner::execTasks;
+
+private:
+	// This is being used as the schedule since a multimap will automatically sort by key
+	std::multimap<TimePointType, std::function<void()>> scheduledTasks;
+	std::mutex scheduledTasksMutex;
+};

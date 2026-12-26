@@ -94,12 +94,8 @@ static std::recursive_mutex guiMutex;
 using LockGuard = std::lock_guard<std::recursive_mutex>;
 
 static Toast toast;
-<<<<<<< HEAD
-static ScheduledThreadRunner<std::chrono::steady_clock::time_point> uiThreadRunner;
-=======
-DeferredRunner uiRunner;
+ScheduledDeferredRunner<> uiRunner;
 static void resetNotification();
->>>>>>> flycast/dev
 
 static void emuEventCallback(Event event, void *)
 {
@@ -1442,10 +1438,6 @@ void gui_display_ui()
 	error_popup();
     ImGui::Render();
 	gui_endFrame(gui_open);
-<<<<<<< HEAD
-	uiThreadRunner.execTasks(std::chrono::steady_clock::now());
-=======
->>>>>>> flycast/dev
 	ImguiFileTexture::resetLoadCount();
 	ImguiVmsFileTexture::deleteTextures();
 
@@ -1514,10 +1506,6 @@ void gui_draw_osd()
 		lua::overlay();
 	vgamepad::draw();
     ImGui::Render();
-<<<<<<< HEAD
-	uiThreadRunner.execTasks(std::chrono::steady_clock::now());
-=======
->>>>>>> flycast/dev
 }
 
 void gui_display_osd() {
@@ -1714,7 +1702,7 @@ void gui_runOnUiThread(std::function<void()> function) {
 }
 
 void gui_runOnUiThread(const std::chrono::steady_clock::time_point& tp, const std::function<void()>& function) {
-	uiThreadRunner.runOnThread(tp, function);
+	uiRunner.runLater(tp, function);
 }
 
 void gui_takeScreenshot()

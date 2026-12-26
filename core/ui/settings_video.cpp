@@ -141,28 +141,14 @@ void gui_settings_video()
 	const char* preview = ComboBox2Col::Preview(renderer, { T("Per Triangle"), T("Per Strip"), T("Per Pixel") });
     if (ComboBox2Col::BeginCombo(T("Transparent Sorting"), preview))
     {
-<<<<<<< HEAD
-    	ComboBox2Col::Selectable(T("Per Triangle"), &renderer, 0, T("Sort transparent polygons per triangle. Fast but may produce graphical glitches"));
-    	ComboBox2Col::Selectable(T("Per Strip"), &renderer, 1, T("Sort transparent polygons per strip. Faster but may produce graphical glitches"));
-
-=======
-		const bool has_per_pixel = GraphicsContext::Instance()->hasPerPixel();
-    	int renderer = perPixel ? 2 : config::PerStripSorting ? 1 : 0;
-    	ImGui::Columns(has_per_pixel ? 3 : 2, "renderers", false);
     	{
     		DisabledScope _(config::PerStripSorting.isReadOnly() && config::PerStripSorting);
-        	ImGui::RadioButton(T("Per Triangle"), &renderer, 0);
+    		ComboBox2Col::Selectable(T("Per Triangle"), &renderer, 0, T("Sort transparent polygons per triangle. Fast but may produce graphical glitches"));
     	}
-        ImGui::SameLine();
-        ShowHelpMarker(T("Sort transparent polygons per triangle. Fast but may produce graphical glitches"));
-    	ImGui::NextColumn();
     	{
     		DisabledScope _(config::PerStripSorting.isReadOnly() && !config::PerStripSorting);
-        	ImGui::RadioButton(T("Per Strip"), &renderer, 1);
+    		ComboBox2Col::Selectable(T("Per Strip"), &renderer, 1, T("Sort transparent polygons per strip. Faster but may produce graphical glitches"));
     	}
-        ImGui::SameLine();
-        ShowHelpMarker(T("Sort transparent polygons per strip. Faster but may produce graphical glitches"));
->>>>>>> flycast/dev
         if (has_per_pixel)
         {
         	ComboBox2Col::Selectable(T("Per Pixel"), &renderer, 2, T("Sort transparent polygons per pixel. Slower but accurate"));
