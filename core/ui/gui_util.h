@@ -395,6 +395,7 @@ class Toast
 public:
 	void show(const std::string& title, const std::string& message, u32 durationMs);
 	bool draw();
+	void clear();
 
 private:
 	static constexpr u64 START_ANIM_TIME = 500;
@@ -421,4 +422,71 @@ bool InputTextMultiline(const char* label, char* buf, size_t buf_size, const ImV
 struct TextFilter : public ImGuiTextFilter
 {
 	bool Draw(const char* label = "Filter (inc,-exc)", float width = 0.0f);
+};
+
+class DeferredRunner
+{
+public:
+	void runLater(std::function<void()> func)
+	{
+		LockGuard _(mutex);
+		tasks.push_back(func);
+	}
+	void execTasks()
+	{
+		std::vector<std::function<void()>> localTasks;
+		{
+			LockGuard _(mutex);
+			std::swap(localTasks, tasks);
+		}
+		for (auto& func : localTasks)
+			func();
+	}
+
+private:
+	using LockGuard = std::lock_guard<std::mutex>;
+
+	std::vector<std::function<void()>> tasks;
+	std::mutex mutex;
+};
+
+template <typename TimePointType = std::chrono::steady_clock::time_point>
+class ScheduledDeferredRunner : protected DeferredRunner
+{
+public:
+	using DeferredRunner::runLater;
+
+	void runLater(const TimePointType& tp, const std::function<void()>& func)
+	{
+		std::lock_guard _(scheduledTasksMutex);
+		scheduledTasks.insert({tp, func});
+	}
+
+	void execTasks(const TimePointType& tp)
+	{
+		// Execute all base tasks
+		DeferredRunner::execTasks();
+
+		// Execute all scheduled tasks
+		std::multimap<TimePointType, std::function<void()>> localTasks;
+		{
+			std::lock_guard _(scheduledTasksMutex);
+			while (!scheduledTasks.empty() && scheduledTasks.begin()->first <= tp)
+			{
+				auto node = scheduledTasks.extract(scheduledTasks.begin());
+				localTasks.insert(std::move(node));
+			}
+		}
+		for (auto& [tp, func] : localTasks)
+			func();
+	}
+
+private:
+	// execTasks must publicly be given a time point (see overload above)
+	using DeferredRunner::execTasks;
+
+private:
+	// This is being used as the schedule since a multimap will automatically sort by key
+	std::multimap<TimePointType, std::function<void()>> scheduledTasks;
+	std::mutex scheduledTasksMutex;
 };

@@ -29,7 +29,7 @@ static GLuint depthTexId;
 GLuint texSamplers[2];
 std::unique_ptr<OITFramebuffer> framebuffers[2];
 
-static gl4PipelineShader *gl4GetProgram(bool cp_AlphaTest, bool pp_InsideClipping,
+gl4PipelineShader *gl4GetProgram(bool cp_AlphaTest, bool pp_InsideClipping,
 							bool pp_Texture, bool pp_UseAlpha, bool pp_IgnoreTexA, u32 pp_ShadInstr, bool pp_Offset,
 							u32 pp_FogCtrl, bool pp_TwoVolumes, bool pp_Gouraud, bool pp_BumpMap, bool fog_clamping,
 							int palette, bool naomi2, Pass pass, bool secAccum)
@@ -51,7 +51,7 @@ static gl4PipelineShader *gl4GetProgram(bool cp_AlphaTest, bool pp_InsideClippin
 	rv <<= 2; rv |= palette;
 	rv <<= 1; rv |= (int)naomi2;
 	rv <<= 2; rv |= (int)pass;
-	rv <<= 1; rv |= (int)(!settings.platform.isNaomi2() && config::NativeDepthInterpolation);
+	rv <<= 1; rv |= (int)(!settings.platform.isNaomi2() && config::ScaleVertexPos);
 	rv <<= 1; rv |= (int)secAccum;
 
 	gl4PipelineShader *shader = &gl4.shaders[rv];
@@ -72,7 +72,7 @@ static gl4PipelineShader *gl4GetProgram(bool cp_AlphaTest, bool pp_InsideClippin
 		shader->palette = palette;
 		shader->naomi2 = naomi2;
 		shader->pass = pass;
-		shader->divPosZ = !settings.platform.isNaomi2() && config::NativeDepthInterpolation;
+		shader->scalePos = !settings.platform.isNaomi2() && config::ScaleVertexPos;
 		shader->secAccum = secAccum;
 		gl4CompilePipelineShader(shader);
 	}
@@ -103,15 +103,17 @@ template <u32 Type, bool SortingEnabled, Pass pass>
 void OpenGL4Renderer::setGPState(const PolyParam *gp)
 {
 	// Trilinear filtering. Ignore if texture isn't mipmapped (shenmue snowflakes)
+	float trilinearAlpha;
 	if (gp->pcw.Texture && gp->tsp.FilterMode > 1 && Type != ListType_Punch_Through && gp->tcw.MipMapped == 1)
 	{
-		gl4ShaderUniforms.trilinear_alpha = 0.25f * (gp->tsp.MipMapD & 0x3);
+		trilinearAlpha = 0.25f * (gp->tsp.MipMapD & 0x3);
 		if (gp->tsp.FilterMode == 2)
 			// Trilinear pass A
-			gl4ShaderUniforms.trilinear_alpha = 1.0f - gl4ShaderUniforms.trilinear_alpha;
+			trilinearAlpha = 1.f - trilinearAlpha;
 	}
-	else
-		gl4ShaderUniforms.trilinear_alpha = 1.0;
+	else {
+		trilinearAlpha = 1.f;
+	}
 
 	Rect clip_rect;
 	TileClipping clipmode = gl.matrices.getTileClip(gp->tileclip, clip_rect);
@@ -194,20 +196,19 @@ void OpenGL4Renderer::setGPState(const PolyParam *gp)
 				Type == ListType_Translucent && !SortingEnabled && gp->tsp.SrcSelect == 1);
 	}
 	glcache.UseProgram(CurrentShader->program);
+	gl4ShaderUniforms.Set(CurrentShader);
+	gl4ShaderUniforms.setPolyNumber(CurrentShader);
+	gl4ShaderUniforms.setTrilinearAlpha(CurrentShader, trilinearAlpha);
 
 	if (gpuPalette != 0)
 	{
 		if (gp->tcw.PixelFmt == PixelPal4)
-			gl4ShaderUniforms.palette_index = gp->tcw.PalSelect << 4;
+			gl4ShaderUniforms.setPaletteIndex(CurrentShader, gp->tcw.PalSelect << 4);
 		else
-			gl4ShaderUniforms.palette_index = (gp->tcw.PalSelect >> 4) << 8;
+			gl4ShaderUniforms.setPaletteIndex(CurrentShader, (gp->tcw.PalSelect >> 4) << 8);
 	}
 
-	gl4ShaderUniforms.tsp0 = gp->tsp;
-	gl4ShaderUniforms.tsp1 = gp->tsp1;
-	gl4ShaderUniforms.tcw0 = gp->tcw;
-	gl4ShaderUniforms.tcw1 = gp->tcw1;
-	gl4ShaderUniforms.Set(CurrentShader);
+	gl4ShaderUniforms.setTexParam(CurrentShader, gp->tsp, gp->tsp1);
 
 	if (pass == Pass::Color) {
 		glcache.Enable(GL_BLEND);

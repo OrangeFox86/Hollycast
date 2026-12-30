@@ -375,12 +375,6 @@ static void loadSpecialSettings()
 			NOTICE_LOG(BOOT, "Forcing English Language");
 			config::Language.override(1);
 		}
-		if (prod_id == "T-9701N"			// Mortal Kombat (US)
-				|| prod_id == "T9701D")		// Mortal Kombat (EU)
-		{
-			NOTICE_LOG(BOOT, "Disabling Native Depth Interpolation");
-			config::NativeDepthInterpolation.override(false);
-		}
 		// The copy protection of these games relies on TLB misses raised by store queue writes.
 		settings.content.fullMmu = prod_id == "T65181N"		// Ghost Blade, Pier Solar and the Great Architects
 				|| prod_id == "GANRYU";
@@ -490,6 +484,9 @@ static void loadSpecialSettings()
 		if (prod_id == "SEGA STRIKE FIGHTER IN JPN-SLAVE")
 			// slave 1 left channel is connected to a bass shaker, which produces an annoying buzzing sound on regular speakers
 			settings.aica.muteAudio = true;
+		if (settings.platform.isNaomi2())
+			// Disable per-triangle sorting with Naomi 2 because of performance
+			config::PerStripSorting.override(true);
 	}
 }
 

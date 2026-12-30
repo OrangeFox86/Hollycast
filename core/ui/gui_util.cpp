@@ -1323,6 +1323,10 @@ bool Toast::draw()
 	return true;
 }
 
+void Toast::clear() {
+	endTime = 0;
+}
+
 std::string middleEllipsis(std::string s, float width)
 {
 #ifdef _WIN32
