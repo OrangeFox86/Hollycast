@@ -260,11 +260,9 @@ public:
 
         std::string vmsPath;
 
-        // contentLoaded is set to true when we attempt to load.
-        // fileContent is non-null when load is successful.
-        // If fileContent is null after load, usually a non-empty errorMessage is present,
-        // and dirEntryBuffer should be assumed to be meaningless
-        bool contentLoaded = false;
+        // Note: success of the load is indicated by non-null 'fileContent'.
+        // Otherwise, a non-empty 'errorMessage' is expected to be present, and 'dirEntryBuffer' may be uninitialized or empty.
+        bool loadAttempted = false;
         std::unique_ptr<u8[]> fileContent;
         std::array<u8, DirectoryEntry::Size> dirEntryBuffer;
         std::string errorMessage;

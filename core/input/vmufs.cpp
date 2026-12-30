@@ -198,10 +198,11 @@ namespace vmufs
 
     void VMSFile::LoadContent()
     {
-        if (this->contentLoaded)
+        if (this->loadAttempted)
             return;
 
-        this->contentLoaded = true;
+        // Even if load fails, we will not attempt it again
+        this->loadAttempted = true;
 
         u16 sizeInBlocks;
         std::unique_ptr<u8[]> fileContent = LoadVMSContent(vmsPath, sizeInBlocks, errorMessage);
@@ -247,6 +248,7 @@ namespace vmufs
             return true;
         }
 
+        verify(std::holds_alternative<VMSFile*>(vmsData->dataSource));
         u16 nextBlockID = currentBlockID + 1;
         if (nextBlockID >= vmsData->GetDirectoryEntry().GetSizeInBlocks())
         {
@@ -266,7 +268,7 @@ namespace vmufs
         }
 
         auto vmsFile = std::get<VMSFile*>(vmsData->dataSource);
-        assert(vmsFile->contentLoaded && vmsFile->fileContent != nullptr);
+        assert(vmsFile->loadAttempted && vmsFile->fileContent != nullptr);
         return &vmsFile->fileContent[currentBlockID * BlockSize];
     }
 
