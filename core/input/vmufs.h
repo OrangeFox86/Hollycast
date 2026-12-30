@@ -374,6 +374,8 @@ public:
         static constexpr int IconSizePixels = IconSizeBytes * 2;
         // Write 32x32 icon to 32-bit RGBA buffer
         std::optional<std::array<u32, IconSizePixels>> ReadIconData();
+
+        bool IsSameAs(VMSData other) { return dataSource == other.dataSource && directoryEntry.IsSameAs(other.directoryEntry); }
     };
 
     // View over the FAT block.

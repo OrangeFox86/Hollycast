@@ -1019,7 +1019,7 @@ static ImVec2 vmsFileButtonSize()
 	) + ImGui::GetStyle().FramePadding * 2;
 }
 
-static bool RenderVmsFileIcon(vmufs::VMSData vmsData, std::vector<std::string>& allFileNames, bool& outHovered)
+static bool RenderVmsFileIcon(vmufs::VMSData vmsData, std::vector<std::string>& textureIDs, bool selected, bool& outHovered)
 {
 	std::string filename = vmsData.GetDirectoryEntry().GetFilename();
 	ImguiID id(filename.c_str());
@@ -1030,14 +1030,16 @@ static bool RenderVmsFileIcon(vmufs::VMSData vmsData, std::vector<std::string>& 
 
 	ImVec2 pos = ImGui::GetCursorScreenPos();
 	ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(1.0f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_Button, selected ? ImGui::GetColorU32(ImGuiCol_ButtonHovered) : ImGui::GetColorU32(ImGuiCol_Button));
 	bool clicked = ImGui::Button(sizeInBlocksString.c_str(), vmsFileButtonSize());
 	outHovered = ImGui::IsItemHovered();
 
+	ImGui::PopStyleColor();
 	ImGui::PopStyleVar();
 	ImGui::PopFont();
 
 	ImGui::SetCursorScreenPos(pos + ImGui::GetStyle().FramePadding);
-	ImguiVmsFileTexture iconTexture(filename, vmsData, 0, &allFileNames);
+	ImguiVmsFileTexture iconTexture(filename, vmsData, 0, &textureIDs);
 	iconTexture.draw(ScaledVec2(32, 32));
 	ImGui::EndGroup();
 
@@ -1085,6 +1087,7 @@ class VMSListPopup
 	std::string baseDirectoryPath;
 	std::vector<std::string> textureIDs;
 	std::optional<VMSFolderNode> baseDirectoryNode;
+	vmufs::VMSFile* selectedFile;
 	vmufs::VMSFile* hoveredFile;
 	vmufs::FileSystem* destFileSystem;
 	std::string errorMessage;
@@ -1149,6 +1152,7 @@ public:
 	{
 		ImGui::CloseCurrentPopup();
 		baseDirectoryPath = "";
+		selectedFile = nullptr;
 		hoveredFile = nullptr;
 		destFileSystem = nullptr;
 		baseDirectoryNode = {};
@@ -1159,6 +1163,7 @@ public:
 	void Refresh()
 	{
 		baseDirectoryPath = get_writable_data_path("");
+		selectedFile = nullptr;
 		hoveredFile = nullptr;
 		baseDirectoryNode = BuildDirectoryTree(baseDirectoryPath, errorMessage);
 		errorMessage = "";
@@ -1210,7 +1215,7 @@ public:
 			{
 				bool hovered;
 				// TODO2: progress dialog and all that jazz.
-				if (RenderVmsFileIcon(*vmsData, textureIDs, hovered))
+				if (RenderVmsFileIcon(*vmsData, textureIDs, false, hovered))
 				{
 					auto task = destFileSystem->BeginCopy(*vmsData);
 					if (!task.has_value() || !task->WriteUntil(std::chrono::steady_clock::time_point::max()))
@@ -1405,7 +1410,7 @@ private:
 			first = false;
 
 			bool hovered;
-			if (RenderVmsFileIcon(vmsData, textureIDs, hovered))
+			if (RenderVmsFileIcon(vmsData, textureIDs, selectedFile.has_value() && selectedFile->IsSameAs(vmsData), hovered))
 				selectedFile = vmsData;
 
 			if (hovered)
@@ -1510,7 +1515,7 @@ public:
 
 			ImGui::BeginDisabled();
 			bool ignored;
-			RenderVmsFileIcon(*selectedFile, textureIDs, ignored);
+			RenderVmsFileIcon(*selectedFile, textureIDs, false, ignored);
 			ImGui::EndDisabled();
 			ImGui::SameLine();
 			ImGui::BeginGroup();
