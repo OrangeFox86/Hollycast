@@ -43,6 +43,7 @@ namespace vmufs
     class VMSHeader;
     class DirectoryEntry;
     class VMSData;
+    class WriteTask;
     class FATBlock;
     class RootBlock;
     class DirectoryTable;
@@ -53,6 +54,8 @@ namespace vmufs
 
     class FileSystem
     {
+        friend WriteTask;
+
         //! Controller port between A=0 and D=3 of the associated maple device.
         const int bus;
 
@@ -73,6 +76,9 @@ namespace vmufs
             return std::dynamic_pointer_cast<maple_base>(MapleDevices[bus][port]);
         }
 
+        bool WriteBlockPhase(u16 blockID, u32 phase);
+        bool CommitBlockWrite(u16 blockID);
+
     public:
         explicit FileSystem(int bus, int port)
             : bus(bus), port(port), vmuDevice(GetVmuDevice(bus, port)) { }
@@ -83,7 +89,7 @@ namespace vmufs
         FileSystem(FileSystem&&) = delete;
         FileSystem& operator=(FileSystem&&) = delete;
 
-        //! Returns nullptr on failure to get the block.
+        //! Returns nullptr on failure to read the block.
         u8* GetBlock(u16 blockID);
         VMSData GetVMSData(DirectoryEntry entry);
         DirectoryTable GetDirectoryTable();
@@ -99,6 +105,30 @@ namespace vmufs
         bool operator!=(FileSystem& other);
         std::string Description();
 
+        // 'Begin()' methods work by staging the changes in the cached FileSystem blocks,
+        // then returning a WriteTask which allows staggering the write messages to the target device over time.
+        //
+        // When a 'Begin()' method returns 'false', caller should 'CheckExternalChanges' and 'ClearCachedBlocks'.
+        // Otherwise, cached blocks may be in an inconsistent state.
+
+        //! If the entry is valid, gets a task to delete a file from the vmuDevice
+        std::optional<WriteTask> BeginDelete(DirectoryEntry entry);
+
+        //! Copies the given file to the current file system
+        std::optional<WriteTask> BeginCopy(VMSData vmsData);
+
+        enum class CopyExpectation
+        {
+            IOError,
+            NotSupported,
+            InsufficientSpace,
+            WillOverwrite,
+            Valid,
+        };
+
+        //! Classify the expected outcome of the copy.
+        CopyExpectation ClassifyCopy(VMSData vmsData);
+
         // https://github.com/OrangeFox86/Hollycast/issues/111
         // What will save look like?
         // - return a work list which has a "workUntil()..." or similar API, and a 'float progress()' API.
@@ -111,6 +141,26 @@ namespace vmufs
         // - Need to check for sufficient space, and estimate how many writes need to be done.
         //    - Includes writes of data files, as well as moves of pre-existing data blocks to make room for game, if applicable.
 
+    };
+
+    // Allows staggering write operations over time in order to display progress and keep UI responsive.
+    // Note: write tasks cannot be canceled, and must be driven to completion or failure.
+    class WriteTask
+    {
+        FileSystem* fileSystem;
+        std::vector<u16> blocksToWrite;
+        u32 phaseCount = 0; // Number of block phases written so far.
+
+        bool WriteOnePhase();
+    public:
+        static constexpr int WritePhasesPerBlock = 4;
+        static constexpr int PhasesPerBlock = 5; // including the GetLastError/CompleteWrite
+
+        WriteTask(FileSystem* fileSystem, std::vector<u16> blocksToWrite) : fileSystem(fileSystem), blocksToWrite(blocksToWrite) {}
+
+        float Progress();
+        bool IsComplete();
+        bool WriteUntil(std::chrono::steady_clock::time_point deadline);
     };
 
     enum class FileCopyProtection : u8
@@ -248,6 +298,10 @@ public:
         u16 GetVMSHeaderBlockOffset();
         void SetVMSHeaderBlockOffset(u16 value);
 
+        bool IsSameAs(DirectoryEntry& other) { return data == other.data; }
+        void Clear() { memset(data, 0, Size); }
+        void CopyFrom(DirectoryEntry other) { memcpy(data, other.data, Size); }
+
     private:
         u8* GetRawDate();
     };
@@ -332,7 +386,11 @@ public:
         explicit FATBlock(u8* data) : data(data) { verify(data != nullptr); }
         u16 GetSuccessorBlockID(u16 blockID);
         void SetSuccessorBlockID(u16 blockID, u16 successorID);
+        bool IsFree(u16 blockID);
         int CountUserFreeBlocks();
+        void FreeAllBlocks(u16 startFAT);
+        // Count blocks available for saving a game file
+        int CountUserGameBlocks(int startingFrom = 0);
     };
 
     // View over the root block.
@@ -392,14 +450,16 @@ public:
     public:
         class Iterator
         {
-            FileSystem* const fileSystem;
+            FileSystem* fileSystem;
             int index;
         public:
             Iterator(FileSystem* fileSystem, int index) : fileSystem(fileSystem), index(index) { }
 
             std::optional<DirectoryEntry> operator*();
+            u16 CurrentBlockID();
             Iterator& operator++();
             bool operator!=(Iterator& other);
+            bool operator==(Iterator& other); // TODO2: we're not supposed to need this in c++20? Or is it only the other way around?
         };
 
         Iterator begin();

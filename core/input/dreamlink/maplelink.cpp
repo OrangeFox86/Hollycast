@@ -92,14 +92,6 @@ void MapleLinkDevice::deserializeVmu(
 				6000,
 				i18n::T("VMU will appear to reconnect in-game")
 			);
-		} else if (vmu.loaded_us_since_write < 100000) {
-			// Less than 100 ms since last write, meaning write was in progress during save state - cause reconnect
-			dataMatches = false;
-			os_notify(
-				i18n::T("ATTENTION: VMU write was in progress during save"),
-				6000,
-				i18n::T("VMU will appear to reconnect in-game")
-			);
 		} else {
 			for (int block = static_cast<int>(sizeof(currentAccessedBlocks) - 1); block >= 0; --block) {
 				const bool isCached = (vmu.accessed_blocks[block] != 0);
@@ -228,8 +220,6 @@ void MapleLinkVmu::OnSetup()
 	memset(lcd_data, 0, sizeof(lcd_data));
 	accessed_blocks_valid = true;
 	memset(accessed_blocks, 0, sizeof(accessed_blocks));
-	last_write_tick = 0;
-	loaded_us_since_write = std::numeric_limits<u64>::max();
 	fullSaveNeeded = false;
 }
 

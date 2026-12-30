@@ -452,14 +452,40 @@ namespace vmufs
     // begin class FATBlock
     u16 FATBlock::GetSuccessorBlockID(u16 blockID) { return readUInt16LittleEndian(&data[blockID * BlockIDSize]); }
     void FATBlock::SetSuccessorBlockID(u16 blockID, u16 successorID) { writeUInt16LittleEndian(&data[blockID * BlockIDSize], successorID); }
+    bool FATBlock::IsFree(u16 blockID) { return GetSuccessorBlockID(blockID) == FAT_Unallocated; }
     int FATBlock::CountUserFreeBlocks()
-	{
+    {
 		int count = 0;
 		for (int i = 0; i < UserRegionSizeBlocks; i++)
 		{
-			if (readUInt16LittleEndian(&data[i * 2]) == FAT_Unallocated)
+			if (IsFree(i))
 				count++;
 		}
+
+		return count;
+	}
+    void FATBlock::FreeAllBlocks(u16 startFAT)
+    {
+        u16 blockID = startFAT;
+        while (blockID < BlocksCount)
+        {
+            u16 nextBlockID = GetSuccessorBlockID(blockID);
+            SetSuccessorBlockID(blockID, FAT_Unallocated);
+            blockID = nextBlockID;
+        }
+    }
+    int FATBlock::CountUserGameBlocks(int startingFrom)
+	{
+        // Game blocks must start at the beginning of the volume and be contiguous
+        constexpr int maxGameSize = VolumeSizeBytes / 2; // the volume is split into 2 banks, a game can only occupy the first bank
+        constexpr int maxGameBlocksCount = maxGameSize / BlockSize;
+        static_assert(maxGameBlocksCount == 128);
+
+		int count = startingFrom;
+        while (count < maxGameBlocksCount && IsFree(count))
+        {
+            count++;
+        }
 
 		return count;
 	}
@@ -499,6 +525,12 @@ namespace vmufs
     // end class RootBlock
 
     // begin class FileSystem
+    static int DmaLength(MapleMsg& msg)
+    {
+        // getDataSize() does not include the fixed command+dest+origin+size fields which are 4 bytes long
+        return msg.getDataSize() + 4;
+    }
+
     u8* FileSystem::GetBlock(u16 blockID)
     {
         // Do not read the block, if caller hasn't indicated they're ready to observe the new version.
@@ -519,7 +551,7 @@ namespace vmufs
         msg.pushData(locationWord);
 
         MapleMsg rxMsg;
-        vmuDevice->RawDma((u32*)&msg, sizeof(msg), (u32*)&rxMsg);
+        vmuDevice->RawDma((u32*)&msg, DmaLength(msg), (u32*)&rxMsg);
         // Note: we are sending the 'BlockRead' command, even if the device didn't say it has a storage function.
         // In this case, we are expecting the read to simply fail.
         if (rxMsg.command != MDRS_DataTransfer)
@@ -538,6 +570,84 @@ namespace vmufs
         memcpy(block, &rxMsg.data[8], BlockSize);
 
         return block;
+    }
+
+    bool FileSystem::WriteBlockPhase(u16 blockID, u32 phase)
+    {
+        auto blockIter = flashBlocks.find(blockID);
+        verify(blockIter != flashBlocks.end());
+        u8* block = blockIter->second.data();
+
+        verify(block != nullptr);
+        verify(blockID < vmufs::BlocksCount);
+
+        constexpr int phaseSize = 128;
+        static_assert(phaseSize == BlockSize / WriteTask::WritePhasesPerBlock);
+
+        // Do not write if caller hasn't indicated they are ready to write to the latest version.
+        if (vmuDevice == nullptr || reconnectVersion != vmuDevice->reconnect_version)
+            return false;
+
+        MapleMsg msg{};
+        msg.command = MDCF_BlockWrite;
+        msg.destAP = (vmuDevice->bus_id << 6) | (1 << vmuDevice->bus_port);
+        msg.originAP = (vmuDevice->bus_id << 6);
+        msg.pushData(MFID_1_Storage);
+
+        u32 blockAndPhase = blockID | phase << 16;
+        msg.pushData(SWAP32(blockAndPhase));
+
+        u32 offset = phase * phaseSize;
+        u8* data = &block[offset];
+        msg.pushData(data, phaseSize);
+
+        MapleMsg rxMsg;
+        vmuDevice->RawDma((u32*)&msg, DmaLength(msg), (u32*)&rxMsg);
+        if (rxMsg.command != MDRS_DeviceReply)
+        {
+            ERROR_LOG(INPUT, "VMU write failed with code %d", rxMsg.command);
+            return false;
+        }
+
+        // Mirror to internally cached block.
+        // Note: caller is expected to write all 4 phases before moving on to any other operations.
+        // If caller were to write only some of the phases, then a future GetBlock would simply find part of the data missing/uninitialized.
+        memcpy(&flashBlocks[blockID][offset], &block[offset], phaseSize);
+        return true;
+    }
+
+    bool FileSystem::CommitBlockWrite(u16 blockID)
+    {
+        // Example GetLastError/CompleteWrite message (hex):
+		// 0d 01 00 02  00 00 00 02  00 04 00 c7
+        // message 0x0d (complete write)
+        // recipient: 0x01 (slot A1)
+        // sender: 0x00 (console)
+        // size: 0x02
+        // function: storage 0x02000000
+        // phase: 0x04
+        // block: 0xc7 (199)
+        verify(blockID < BlocksCount);
+
+        MapleMsg msg{};
+        msg.command = MDCF_GetLastError;
+        msg.destAP = (vmuDevice->bus_id << 6) | (1 << vmuDevice->bus_port);
+        msg.originAP = (vmuDevice->bus_id << 6);
+        msg.pushData(MFID_1_Storage);
+
+        constexpr int phase = 4;
+        u32 blockAndPhase = blockID | phase << 16;
+        msg.pushData(SWAP32(blockAndPhase));
+
+        MapleMsg rxMsg;
+        vmuDevice->RawDma((u32*)&msg, DmaLength(msg), (u32*)&rxMsg);
+        if (rxMsg.command != MDRS_DeviceReply)
+        {
+            ERROR_LOG(INPUT, "VMU write failed with code %d", rxMsg.command);
+            return false;
+        }
+
+        return true;
     }
 
     VMSData FileSystem::GetVMSData(DirectoryEntry entry)
@@ -591,9 +701,468 @@ namespace vmufs
     bool FileSystem::operator!=(FileSystem& other) { return vmuDevice != other.vmuDevice; }
 
 	std::string FileSystem::Description() { return vmuDevice == nullptr ? "No device" : vmuDevice->description(); }
+
+    std::optional<WriteTask> FileSystem::BeginDelete(DirectoryEntry entry)
+    {
+        // Deletion involves the following steps:
+        // - Mark the file's FAT blocks as available.
+        // - Clear the directory entry.
+        // Only the FAT block and containing block of the directory entry need to be written as part of this
+
+        u16 directoryBlockID = 0xffff;
+        DirectoryTable table = GetDirectoryTable();
+        for (auto tableIter = table.begin(), end = table.end(); tableIter != end; ++tableIter)
+        {
+            auto existingEntry = *tableIter;
+            if (existingEntry.has_value() && entry.IsSameAs(*existingEntry))
+            {
+                directoryBlockID = tableIter.CurrentBlockID();
+                break;
+            }
+        }
+
+        if (directoryBlockID == 0xffff)
+        {
+            ERROR_LOG(INPUT, "VMU device does not contain entry %s", entry.GetFilename().c_str());
+            return std::nullopt;
+        }
+
+        if (entry.GetFileType() == FileType::None)
+        {
+            ERROR_LOG(INPUT, "Entry %s is invalid", entry.GetFilename().c_str());
+            return std::nullopt;
+        }
+
+        auto fatBlock = GetFATBlock();
+        if (!fatBlock.has_value())
+        {
+            ERROR_LOG(INPUT, "Failed to read FAT block");
+            return std::nullopt;
+        }
+
+        fatBlock->FreeAllBlocks(entry.GetStartFAT());
+        entry.Clear();
+
+        return WriteTask(this, { FATBlockID, directoryBlockID });
+    }
+
+    // Copy a file which already exists on the destination with the same length.
+    // This allows us to skip writing the FAT block, and possibly skip writing some data blocks
+    static std::optional<WriteTask> BeginCopyPreExistingSameLength(FileSystem* fileSystem, DirectoryTable::Iterator existingEntryIter, VMSData vmsData)
+    {
+        std::optional<FATBlock> fatBlock = fileSystem->GetFATBlock();
+        if (!fatBlock.has_value())
+            return std::nullopt;
+
+        VMSData::Reader reader = vmsData.GetReader();
+        std::vector<u16> blocks { existingEntryIter.CurrentBlockID() };
+        DirectoryEntry entry = (*existingEntryIter).value();
+
+        // Replace existing entry data with new entry, except keep StartFAT unchanged
+        u16 startFAT = entry.GetStartFAT();
+        entry.CopyFrom(vmsData.GetDirectoryEntry());
+        entry.SetStartFAT(startFAT);
+
+        // Copy changed blocks from vmsData to current file system
+        u16 blockID = startFAT;
+        while (true)
+        {
+            u8* existingData = fileSystem->GetBlock(blockID);
+            if (existingData == nullptr)
+                return std::nullopt;
+
+            u8* newData = reader.GetCurrentBlock();
+            if (newData == nullptr)
+                return std::nullopt;
+
+            if (memcmp(existingData, newData, BlockSize) != 0)
+            {
+                // We speculate that copying over a pre-existing file of the same length is likely to have some unchanged blocks between the old and new versions
+                // Writing is about 5x slower than reading on VMU hardware, so, if we can read to avoid writing more than say 20% of the time, we come out ahead versus writing without ever reading
+                memcpy(existingData, newData, BlockSize);
+                blocks.push_back(blockID);
+            }
+            else
+            {
+                DEBUG_LOG(INPUT, "Skipping block write %d due to data already matching", blockID);
+            }
+
+            blockID = fatBlock->GetSuccessorBlockID(blockID);
+            bool destHasNext = blockID < BlockSize;
+            bool sourceHasNext = reader.MoveNext();
+            if (destHasNext != sourceHasNext)
+            {
+                // Something is not matching up, either the source or dest is not the size it claimed to be.
+                ERROR_LOG(INPUT, "Copy failed! VMU %s image may be malformed", fileSystem->Description().c_str());
+                return std::nullopt;
+            }
+
+            if (!destHasNext)
+                break;
+        }
+
+        return WriteTask(fileSystem, std::move(blocks));
+    }
+
+    DirectoryTable::Iterator FindEntryToOverwrite(FileSystem* fileSystem, VMSData vmsData)
+    {
+        DirectoryEntry entryToCopy = vmsData.GetDirectoryEntry();
+        u8* rawFilename = entryToCopy.GetRawFilename();
+        bool entryIsGame = entryToCopy.GetFileType() == FileType::Game;
+
+        DirectoryTable table = fileSystem->GetDirectoryTable();
+        DirectoryTable::Iterator end = table.end();
+        // First match a file with the same filename
+        for (auto tableIter = table.begin(); tableIter != end && (*tableIter).has_value(); ++tableIter)
+        {
+            if (memcmp((*tableIter)->GetRawFilename(), rawFilename, DirectoryEntry::FilenameLength) == 0)
+            {
+                return tableIter;
+            }
+        }
+
+        // No filename matched. If source is a game and dest FS already has a game, we will overwrite that
+        if (entryIsGame)
+        {
+            for (auto tableIter = table.begin(); tableIter != end && (*tableIter).has_value(); ++tableIter)
+            {
+                if ((*tableIter)->GetFileType() == FileType::Game)
+                    return tableIter;
+            }
+        }
+
+
+        return end;
+    }
+
+    std::optional<WriteTask> FileSystem::BeginCopy(VMSData vmsData)
+    {
+        auto expectation = ClassifyCopy(vmsData);
+        if (expectation != CopyExpectation::Valid && expectation != CopyExpectation::WillOverwrite)
+        {
+            ERROR_LOG(INPUT, "VMU %s copy failed (error code %d).", Description().c_str(), (int)expectation);
+            return std::nullopt;
+        }
+
+        DirectoryEntry entryToCopy = vmsData.GetDirectoryEntry();
+        DirectoryTable::Iterator destEntryIter = FindEntryToOverwrite(this, vmsData);
+
+        DirectoryTable table = GetDirectoryTable();
+        DirectoryTable::Iterator end = table.end();
+        if (destEntryIter == end)
+        {
+            // No file present with matching name. Just use any free entry.
+            for (auto tableIter = table.begin(); tableIter != end; ++tableIter)
+            {
+                std::optional<DirectoryEntry> candidate = *tableIter;
+                if (!candidate.has_value())
+                    return std::nullopt; // I/O error
+
+                if (candidate->GetFileType() == FileType::None)
+                {
+                    destEntryIter = tableIter;
+                    break;
+                }
+            }
+
+            if (destEntryIter == end)
+            {
+                // This shouldn't really be possible on a well formed VMU
+                ERROR_LOG(INPUT, "VMU %s copy failed. Directory table is full.", Description().c_str());
+                return std::nullopt;
+            }
+        }
+        else if ((*destEntryIter)->GetSizeInBlocks() == entryToCopy.GetSizeInBlocks())
+        {
+            // Special case: a file already exists with the same name and same length
+            return BeginCopyPreExistingSameLength(this, destEntryIter, vmsData);
+        }
+        else
+        {
+            // File already exists under this name but with a different length.
+            // Handle it by freeing its blocks in the FAT. Then we will proceed as if 'destEntryIter' is a new entry.
+            auto fatBlock = GetFATBlock();
+            if (!fatBlock.has_value())
+            {
+                ERROR_LOG(INPUT, "Failed to read FAT block");
+                return std::nullopt;
+            }
+
+            fatBlock->FreeAllBlocks((*destEntryIter)->GetStartFAT());
+        }
+
+        auto fatBlock = GetFATBlock();
+        if (!fatBlock.has_value())
+        {
+            ERROR_LOG(INPUT, "Failed to read FAT block");
+            return std::nullopt;
+        }
+
+        (*destEntryIter)->CopyFrom(entryToCopy);
+        std::vector<u16> blocksToWrite{ FATBlockID, destEntryIter.CurrentBlockID() };
+
+        if (entryToCopy.GetFileType() == FileType::Game)
+        {
+            // A game file must be contiguous at the start of the volume
+            (*destEntryIter)->SetStartFAT(0);
+            auto lastBlockID = entryToCopy.GetSizeInBlocks() - 1;
+
+            // Make space for game at start of volume, if needed
+            for (int i = 0; i < lastBlockID; i++)
+            {
+                const u16 successor = fatBlock->GetSuccessorBlockID(i);
+                if (successor == FAT_Unallocated)
+                    continue; // 'i' is free
+
+                const u16 source = i;
+
+                // 'source' needs to be available for a game we are saving. Move it out of the way.
+                // - Find an available 'dest' block.
+                // - Find the predecessor block, or directory entry, which points to 'source'. Change it to point to 'dest'.
+                // - Make 'dest' point to the successor of 'source'. Mark 'source' as free.
+                // - Move the data from 'source' to 'dest'.
+                u16 dest = 0xffff;
+                for (int j = UserRegionLastBlockID - 1; j >= 0; j--)
+                {
+                    if (fatBlock->IsFree(j))
+                    {
+                        dest = j;
+                        break;
+                    }
+                }
+                verify(dest < BlocksCount); // We already checked that the volume has enough space
+
+                // Find predecessor of 'source'
+                u16 predecessorBlockID = 0xffff;
+                for (int j = UserRegionLastBlockID - 1; j >= 0; j--)
+                {
+                    if (fatBlock->GetSuccessorBlockID(j) != source)
+                        continue;
+
+                    predecessorBlockID = j;
+                    break;
+                }
+
+                if (predecessorBlockID == 0xffff)
+                {
+                    // No predecessor found in the FAT. Find and modify the directory block which has this as its StartFAT.
+                    auto tableIter = table.begin();
+                    for (; tableIter != end; ++tableIter)
+                    {
+                        if (!(*tableIter).has_value())
+                            return std::nullopt; // I/O error
+
+                        if ((*tableIter)->GetStartFAT() == source)
+                            break;
+                    }
+                    if (tableIter == end)
+                    {
+                        // Nothing anywhere points to 'source'.
+                        ERROR_LOG(INPUT, "VMU %s copy failed. File system is malformed.", Description().c_str());
+                        return std::nullopt;
+                    }
+
+                    (*tableIter)->SetStartFAT(dest);
+                    u16 destEntryBlockID = tableIter.CurrentBlockID();
+                    // We also need to write the directory block we are modifying
+                    if (std::find(blocksToWrite.begin(), blocksToWrite.end(), destEntryBlockID) == blocksToWrite.end())
+                        blocksToWrite.push_back(destEntryBlockID);
+                }
+                else
+                {
+                    fatBlock->SetSuccessorBlockID(predecessorBlockID, dest);
+                }
+
+                // Move data from 'i' to 'dest'.
+                u8* data = GetBlock(i);
+                if (data == nullptr)
+                {
+                    ERROR_LOG(INPUT, "Failed to read block");
+                    return std::nullopt;
+                }
+
+                memcpy(flashBlocks[dest].data(), data, BlockSize);
+                blocksToWrite.push_back(dest);
+                // Move 'i' to 'dest' and mark 'i' as free.
+                fatBlock->SetSuccessorBlockID(dest, successor);
+                fatBlock->SetSuccessorBlockID(i, FAT_Unallocated);
+            }
+
+            // Setup the FAT for the game. Any blocks taking up space should be free now.
+            for (int i = 0; i < lastBlockID; i++)
+            {
+                verify(fatBlock->IsFree(i));
+                fatBlock->SetSuccessorBlockID(i, i + 1);
+            }
+            verify(fatBlock->IsFree(lastBlockID));
+            fatBlock->SetSuccessorBlockID(lastBlockID, FAT_LastInFile);
+
+            auto reader = vmsData.GetReader();
+            for (int i = 0; i <= lastBlockID; i++)
+            {
+                u8* sourceBlock = reader.GetCurrentBlock();
+                if (sourceBlock == nullptr)
+                {
+                    ERROR_LOG(INPUT, "Failed to read block");
+                    return std::nullopt;
+                }
+
+                memcpy(flashBlocks[i].data(), sourceBlock, BlockSize);
+                blocksToWrite.push_back(i);
+                if (i != lastBlockID && !reader.MoveNext())
+                {
+                    ERROR_LOG(INPUT, "Failed to read block");
+                    return std::nullopt;
+                }
+            }
+        }
+        else
+        {
+            verify(entryToCopy.GetFileType() == FileType::Data);
+            u16 startFAT = 0xffff;
+            // Data files are generally written from the end toward the start (tends to leave more space for a game)
+            for (int i = UserRegionLastBlockID - 1; i >= 0; i--)
+            {
+                if (fatBlock->IsFree(i))
+                {
+                    startFAT = i;
+                    break;
+                }
+            }
+            verify(startFAT < BlocksCount);
+            (*destEntryIter)->SetStartFAT(startFAT);
+
+            auto reader = vmsData.GetReader();
+            u16 blockID = startFAT;
+            while (true)
+            {
+                u8* sourceBlock = reader.GetCurrentBlock();
+                if (sourceBlock == nullptr) // TODO2: nulls coming out these should log error internally
+                    return std::nullopt;
+
+                memcpy(flashBlocks[blockID].data(), sourceBlock, BlockSize);
+                blocksToWrite.push_back(blockID);
+
+                if (!reader.MoveNext())
+                {
+                    // No more blocks. Finalize.
+                    fatBlock->SetSuccessorBlockID(blockID, FAT_LastInFile);
+                    break;
+                }
+
+                // Find next block. Link current block to next.
+                u16 nextBlockID = 0xffff;
+                for (int i = blockID - 1; i >= 0; i--)
+                {
+                    if (fatBlock->IsFree(i))
+                    {
+                        nextBlockID = i;
+                        break;
+                    }
+                }
+                verify(nextBlockID < BlocksCount);
+                fatBlock->SetSuccessorBlockID(blockID, nextBlockID);
+                blockID = nextBlockID;
+            }
+        }
+
+        return WriteTask(this, std::move(blocksToWrite));
+    }
+
+    FileSystem::CopyExpectation FileSystem::ClassifyCopy(VMSData vmsData)
+    {
+        auto end = GetDirectoryTable().end();
+        auto existingEntry = FindEntryToOverwrite(this, vmsData);
+        if (existingEntry != end)
+        {
+            // Overwrite file case.
+            if (!(*existingEntry).has_value())
+                return CopyExpectation::IOError;
+
+            // Note: changing the file type between data and game has various sharp corners.
+            // Such as needing to actually move the file blocks to start of image, or, needing to overwrite both a same-named data file
+            // and a game file on the destination image. Since these kinds of changes are very rare, we just won't support it for now.
+            if ((*existingEntry)->GetFileType() != vmsData.GetDirectoryEntry().GetFileType())
+                return CopyExpectation::NotSupported;
+
+            auto oldSize = (*existingEntry)->GetSizeInBlocks();
+            auto newSize = vmsData.GetDirectoryEntry().GetSizeInBlocks();
+            auto sizeDelta = newSize - oldSize;
+            if (sizeDelta > 0)
+            {
+                auto fatBlock = GetFATBlock();
+                if (!fatBlock.has_value())
+                    return CopyExpectation::IOError;
+
+                if (fatBlock->CountUserFreeBlocks() < sizeDelta)
+                    return CopyExpectation::InsufficientSpace;
+            }
+
+            return CopyExpectation::WillOverwrite;
+        }
+
+        // New file case.
+        auto fatBlock = GetFATBlock();
+        if (!fatBlock.has_value())
+            return CopyExpectation::IOError;
+
+        if (fatBlock->CountUserFreeBlocks() < vmsData.GetDirectoryEntry().GetSizeInBlocks())
+            return CopyExpectation::InsufficientSpace;
+
+        return CopyExpectation::Valid;
+    }
     // end class FileSystem
 
+    // begin class WriteTask
+    float WriteTask::Progress()
+    {
+        return (float)phaseCount / (blocksToWrite.size() * PhasesPerBlock);
+    }
+
+    bool WriteTask::IsComplete()
+    {
+        return phaseCount == (blocksToWrite.size() * PhasesPerBlock);
+    }
+
+    bool WriteTask::WriteOnePhase()
+    {
+        assert(!IsComplete());
+
+        u16 currentBlockID = this->blocksToWrite[phaseCount / PhasesPerBlock];
+        u32 currentPhase = phaseCount % PhasesPerBlock;
+        phaseCount++;
+
+        bool result = currentPhase == 4
+            ? fileSystem->CommitBlockWrite(currentBlockID)
+            : fileSystem->WriteBlockPhase(currentBlockID, currentPhase);
+
+        if (!result || IsComplete())
+        {
+            fileSystem->vmuDevice->requestReconnect();
+        }
+
+        return result;
+    }
+
+    bool WriteTask::WriteUntil(std::chrono::steady_clock::time_point deadline)
+    {
+        while (!IsComplete() && std::chrono::steady_clock::now() < deadline)
+        {
+            if (!WriteOnePhase())
+                return false;
+        }
+
+        return true;
+    }
+    // end class WriteTask
+
     // begin class DirectoryTable::Iterator
+    u16 DirectoryTable::Iterator::CurrentBlockID()
+    {
+        int blockOffset = index / EntriesPerBlock;
+        int blockID = DirectoryTableLastBlockID - blockOffset;
+        return blockID;
+    }
     std::optional<DirectoryEntry> DirectoryTable::Iterator::operator*()
     {
         verify(index < EndIndex);
@@ -610,8 +1179,7 @@ namespace vmufs
         //    │ e2            │
         //    │ e3            │
         //    └───────────────┘
-        int blockOffset = index / EntriesPerBlock;
-        int blockID = DirectoryTableLastBlockID - blockOffset;
+        int blockID = CurrentBlockID();
         u8* block = fileSystem->GetBlock(blockID);
         if (block == nullptr)
             return std::nullopt;
@@ -630,6 +1198,11 @@ namespace vmufs
     bool DirectoryTable::Iterator::operator!=(Iterator& other)
     {
         return fileSystem != other.fileSystem || index != other.index;
+    }
+
+    bool DirectoryTable::Iterator::operator==(Iterator& other)
+    {
+        return !(*this != other);
     }
     // end class DirectoryTable::Iterator
 

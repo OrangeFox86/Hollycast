@@ -1086,6 +1086,7 @@ class VMSListPopup
 	std::vector<std::string> textureIDs;
 	std::optional<VMSFolderNode> baseDirectoryNode;
 	vmufs::VMSFile* hoveredFile;
+	vmufs::FileSystem* destFileSystem;
 	std::string errorMessage;
 
 	// Returns nullopt if no vms's exist under the subtree. Can also throw.
@@ -1149,6 +1150,7 @@ public:
 		ImGui::CloseCurrentPopup();
 		baseDirectoryPath = "";
 		hoveredFile = nullptr;
+		destFileSystem = nullptr;
 		baseDirectoryNode = {};
 		errorMessage = "";
 		ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
@@ -1165,8 +1167,9 @@ public:
 
 	const char* Title() { return T("Import Saves"); }
 
-	void Open()
+	void Open(vmufs::FileSystem* destFileSystem)
 	{
+		this->destFileSystem = destFileSystem;
 		Refresh();
 		ImGui::OpenPopup(Title());
 	}
@@ -1206,7 +1209,17 @@ public:
 			else
 			{
 				bool hovered;
-				RenderVmsFileIcon(*vmsData, textureIDs, hovered);
+				// TODO2: progress dialog and all that jazz.
+				if (RenderVmsFileIcon(*vmsData, textureIDs, hovered))
+				{
+					auto task = destFileSystem->BeginCopy(*vmsData);
+					if (!task.has_value() || !task->WriteUntil(std::chrono::steady_clock::time_point::max()))
+					{
+						ERROR_LOG(INPUT, "VMU delete failed for %s", vmsData->GetDirectoryEntry().GetFilename().c_str());
+					}
+					verify(task->IsComplete());
+				}
+
 				if (hovered)
 					hoveredFile = &vmsFile;
 			}
@@ -1226,7 +1239,10 @@ public:
 		if (!begin)
 			return;
 
-		if (ImGui::Button(T("Done")))
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0, 8.0));
+		bool done = ImGui::Button(T("Done"));
+		ImGui::PopStyleVar();
+		if (done)
 		{
 			Close();
 			ImGui::EndPopup();
@@ -1293,6 +1309,8 @@ class VmuManagerPopup
 private:
 	// List of IDs of textures loaded by this popup, to be unloaded on close
 	std::vector<std::string> textureIDs;
+	// Most recently clicked VMS file.
+	std::optional<vmufs::VMSData> selectedFile;
 	// Currently hovered VMS file. Note: must be reset to nullopt if the associated FileSystem block is freed.
 	std::optional<vmufs::VMSData> hoveredFile;
 	// File system of the currently viewed VMU device.
@@ -1302,6 +1320,7 @@ private:
 	{
 		ImGui::CloseCurrentPopup();
 		ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
+		selectedFile = std::nullopt;
 		hoveredFile = std::nullopt;
 		vmuFile = nullptr;
 	}
@@ -1356,20 +1375,13 @@ private:
 		ImGui::PopFont();
 	}
 
-	void RenderVmuList(vmufs::FileSystem& fileSystem, bool& close)
+	void RenderVmuList(vmufs::FileSystem& fileSystem)
 	{
 		// https://github.com/OrangeFox86/Hollycast/issues/111
 		// Eventually this section will contain a list of available VMU files.
 		// It will allow browsing the file system to find more, etc
 		// For now it just gives information about the current VMU file
 		ImGui::PushFont(settingsTitleFont, 0.0f);
-		close = ImGui::Button(T("Done"));
-
-		static VMSListPopup vmsListPopup;
-		if (ImGui::Button(vmsListPopup.Title()))
-			vmsListPopup.Open();
-
-		vmsListPopup.Render();
 
 		std::string description = fileSystem.Description();
 		std::string shrunkDescription = middleEllipsis(description, ImGui::GetContentRegionAvail().x);
@@ -1393,7 +1405,9 @@ private:
 			first = false;
 
 			bool hovered;
-			RenderVmsFileIcon(vmsData, textureIDs, hovered);
+			if (RenderVmsFileIcon(vmsData, textureIDs, hovered))
+				selectedFile = vmsData;
+
 			if (hovered)
 				hoveredFile = vmsData;
 		}
@@ -1428,6 +1442,7 @@ public:
 		if (deviceDisconnected || reconnected)
 		{
 			ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
+			selectedFile = std::nullopt;
 			hoveredFile = std::nullopt;
 			fileSystem.ClearCachedBlocks();
 		}
@@ -1442,10 +1457,28 @@ public:
 			return;
 		}
 
-		bool close = false;
+		ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0, 8.0));
+		bool closeClicked = ImGui::Button(T("Done"));
+		ImGui::SameLine();
+
+		static VMSListPopup vmsListPopup;
+		if (ImGui::Button(vmsListPopup.Title()))
+			vmsListPopup.Open(&fileSystem);
+
+		ImGui::SameLine();
+		ImGui::BeginDisabled(!selectedFile.has_value());
+		bool deleteClicked = ImGui::Button(T("Delete"));
+		ImGui::EndDisabled();
+
+		ImGui::PopStyleVar();
+
+		vmsListPopup.Render();
+		ImGui::PopFont();
+
 		if (ImGui::BeginChild("vmuList", ScaledVec2(150, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling))
 		{
-			RenderVmuList(fileSystem, close);
+			RenderVmuList(fileSystem);
 		}
 		ImGui::EndChild();
 
@@ -1464,9 +1497,50 @@ public:
 		ImGui::EndChild();
 		ImGui::EndGroup();
 
-		if (close)
+		if (closeClicked)
 			Close();
 
+		if (deleteClicked)
+			ImGui::OpenPopup(T("Confirm Delete"));
+
+		if (ImGui::BeginPopupModal(T("Confirm Delete")))
+		{
+			assert(selectedFile.has_value());
+			ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
+
+			ImGui::BeginDisabled();
+			bool ignored;
+			RenderVmsFileIcon(*selectedFile, textureIDs, ignored);
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			ImGui::BeginGroup();
+			std::string filename = selectedFile->GetDirectoryEntry().GetFilename();
+			ImGui::Text(T("Delete %s?"), filename.c_str());
+
+			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0, 8.0));
+			if (ImGui::Button(T("Delete")))
+			{
+				std::optional<vmufs::WriteTask> task = fileSystem.BeginDelete(selectedFile->GetDirectoryEntry());
+				if (!task.has_value() || !task->WriteUntil(std::chrono::steady_clock::time_point::max()))
+				{
+					ERROR_LOG(INPUT, "VMU delete failed for %s", filename.c_str());
+				}
+				verify(task->IsComplete());
+
+				selectedFile = std::nullopt;
+				hoveredFile = std::nullopt;
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::SameLine();
+			if (ImGui::Button(T("Cancel")))
+			{
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::PopStyleVar();
+			ImGui::EndGroup();
+			ImGui::PopFont();
+			ImGui::EndPopup();
+		}
 		ImGui::EndPopup();
 	}
 };
