@@ -29,6 +29,7 @@
 #include "vgamepad.h"
 #include "oslib/storage.h"
 #include "gui_font.h"
+#include <filesystem>
 
 static float calcComboWidth(const char *labels[], size_t size)
 {
@@ -999,21 +1000,309 @@ static void gamepadSettingsPopup(const std::shared_ptr<GamepadDevice>& gamepad)
 	}
 }
 
+// Node in a directory tree specialized for the purpose of displaying vms+vmi files.
+class VMSFolderNode
+{
+public:
+	std::string path;
+	std::string name;
+	std::vector<VMSFolderNode> subdirectories;
+	std::vector<vmufs::VMSFile> vmsFiles;
+};
+
+static ImVec2 vmsFileButtonSize()
+{
+	float scaled32 = uiScaled(32);
+	return ImVec2(
+		scaled32,
+		scaled32 + ImGui::GetTextLineHeight()
+	) + ImGui::GetStyle().FramePadding * 2;
+}
+
+static bool RenderVmsFileIcon(vmufs::VMSData vmsData, std::vector<std::string>& allFileNames, bool& outHovered)
+{
+	std::string filename = vmsData.GetDirectoryEntry().GetFilename();
+	ImguiID id(filename.c_str());
+	ImGui::BeginGroup();
+
+	ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
+	std::string sizeInBlocksString = std::to_string(vmsData.GetDirectoryEntry().GetSizeInBlocks());
+
+	ImVec2 pos = ImGui::GetCursorScreenPos();
+	ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(1.0f, 1.0f));
+	bool clicked = ImGui::Button(sizeInBlocksString.c_str(), vmsFileButtonSize());
+	outHovered = ImGui::IsItemHovered();
+
+	ImGui::PopStyleVar();
+	ImGui::PopFont();
+
+	ImGui::SetCursorScreenPos(pos + ImGui::GetStyle().FramePadding);
+	ImguiVmsFileTexture iconTexture(filename, vmsData, 0, &allFileNames);
+	iconTexture.draw(ScaledVec2(32, 32));
+	ImGui::EndGroup();
+
+	return clicked;
+}
+
+float HoveredVmsDescriptionHeight() { return uiScaled(100); }
+
+void RenderHoveredVmsFileDescription(std::optional<vmufs::VMSData> hoveredFile)
+{
+	if (!hoveredFile.has_value())
+		return;
+
+	auto header = hoveredFile->GetHeader();
+	if (!header.has_value())
+		return;
+
+	auto entry = hoveredFile->GetDirectoryEntry();
+	ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
+	ImGui::TextUnformatted(header->GetDreamcastDescription().c_str());
+	ImGui::SameLine();
+	ImGui::TextUnformatted(entry.GetFileTypeString().c_str());
+
+	ImGui::TextUnformatted(entry.GetFilename().c_str());
+	ImGui::SameLine();
+	ImGui::TextUnformatted(header->GetVMUDescription().c_str());
+
+	vmufs::BCDDate dateBcd = entry.GetDate();
+	// MM/DD/YYYY HH:MM
+	ImGui::Text("%02x/%02x/%02x%02x %02x:%02x",
+		dateBcd.month,
+		dateBcd.day,
+		dateBcd.century,
+		dateBcd.year,
+		dateBcd.hour,
+		dateBcd.minute);
+	ImGui::SameLine();
+	ImGui::Text(T("%d Block(s)"), entry.GetSizeInBlocks());
+	ImGui::PopFont();
+}
+
+// Lists VMS files on disk.
+class VMSListPopup
+{
+	std::string baseDirectoryPath;
+	std::vector<std::string> textureIDs;
+	std::optional<VMSFolderNode> baseDirectoryNode;
+	vmufs::VMSFile* hoveredFile;
+	std::string errorMessage;
+
+	// Returns nullopt if no vms's exist under the subtree. Can also throw.
+	static std::optional<VMSFolderNode> BuildDirectoryNode(const std::string& path, const std::string& name)
+	{
+		VMSFolderNode result;
+		result.path = path;
+		result.name = name;
+
+		for (const auto& fileInfo : hostfs::storage().listContent(path))
+		{
+			if (fileInfo.isDirectory)
+			{
+				// Symlink cycles within the folder hierachy are not handled.
+				// It is assumed cycles will virtually never be present in practice.
+				auto childResult = BuildDirectoryNode(fileInfo.path, fileInfo.name);
+				if (childResult.has_value())
+					result.subdirectories.push_back(std::move(*childResult));
+
+				continue;
+			}
+
+			if (stringEndsWith(fileInfo.path, ".vms"))
+			{
+				result.vmsFiles.push_back(vmufs::VMSFile(fileInfo.path));
+			}
+		}
+
+		if (result.subdirectories.empty() && result.vmsFiles.empty())
+			return std::nullopt;
+
+		std::sort(result.subdirectories.begin(), result.subdirectories.end(), [](const VMSFolderNode& lhs, const VMSFolderNode& rhs){
+			return lhs.name < rhs.name;
+		});
+
+		std::sort(result.vmsFiles.begin(), result.vmsFiles.end(), [](const vmufs::VMSFile& lhs, const vmufs::VMSFile& rhs){
+			return lhs.VMSPath() < rhs.VMSPath();
+		});
+		return result;
+	}
+
+	static std::optional<VMSFolderNode> BuildDirectoryTree(std::string basePath, std::string& outError)
+	{
+		std::filesystem::path fsPath(basePath);
+		// has_filename check handles the case where basePath has a trailing slash
+		std::filesystem::path fsName = fsPath.has_filename() ? fsPath.filename() : fsPath.parent_path().filename();
+		try
+		{
+			return BuildDirectoryNode(basePath, fsName.string());
+		}
+		catch (const hostfs::StorageException& ex)
+		{
+			outError = ex.what();
+			return std::nullopt;
+		}
+	}
+
+public:
+	void Close()
+	{
+		ImGui::CloseCurrentPopup();
+		baseDirectoryPath = "";
+		hoveredFile = nullptr;
+		baseDirectoryNode = {};
+		errorMessage = "";
+		ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
+	}
+
+	void Refresh()
+	{
+		baseDirectoryPath = get_writable_data_path("");
+		hoveredFile = nullptr;
+		baseDirectoryNode = BuildDirectoryTree(baseDirectoryPath, errorMessage);
+		errorMessage = "";
+		ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
+	}
+
+	const char* Title() { return T("Import Saves"); }
+
+	void Open()
+	{
+		Refresh();
+		ImGui::OpenPopup(Title());
+	}
+
+	void RenderChildren(VMSFolderNode& node)
+	{
+		ImguiID id(node.path);
+
+		for (auto& childNode : node.subdirectories)
+		{
+			if (ImGui::TreeNode(childNode.name.c_str()))
+			{
+				RenderChildren(childNode);
+				ImGui::TreePop();
+			}
+		}
+
+		bool first = true;
+		ImVec2 buttonSize = vmsFileButtonSize();
+		for (auto& vmsFile : node.vmsFiles)
+		{
+			ImGui::PushID(vmsFile.VMSPath().c_str());
+
+			if (!first)
+				gui_FlowLine(buttonSize.x);
+
+			first = false;
+
+			std::string error;
+			std::optional<vmufs::VMSData> vmsData = vmsFile.GetVMSData(error);
+			if (!vmsData.has_value())
+			{
+				ImGui::Button("?", buttonSize);
+				if (ImGui::IsItemHovered())
+					hoveredFile = &vmsFile;
+			}
+			else
+			{
+				bool hovered;
+				RenderVmsFileIcon(*vmsData, textureIDs, hovered);
+				if (hovered)
+					hoveredFile = &vmsFile;
+			}
+
+			ImGui::PopID();
+		}
+	}
+
+	void Render()
+	{
+		ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+		ImGui::SetNextWindowSize(min(ImGui::GetIO().DisplaySize, ScaledVec2(600.f, 400.f)), ImGuiCond_Appearing);
+
+		ImGui::PushFont(regularFont, uiNormalFontSize());
+		bool begin = ImGui::BeginPopupModal(Title());
+		ImGui::PopFont();
+		if (!begin)
+			return;
+
+		if (ImGui::Button(T("Done")))
+		{
+			Close();
+			ImGui::EndPopup();
+			return;
+		}
+
+		bool refresh;
+		FolderList::EntryRefresh(baseDirectoryPath.c_str(), refresh);
+		if (refresh)
+		{
+			Refresh();
+		}
+
+		if (!errorMessage.empty())
+		{
+			ImGui::TextUnformatted(errorMessage.c_str());
+			ImGui::EndPopup();
+			return;
+		}
+
+		if (!baseDirectoryNode.has_value())
+		{
+			ImGui::TextUnformatted(T("No VMI files were found"));
+			ImGui::EndPopup();
+			return;
+		}
+
+		float childHeight = ImGui::GetContentRegionAvail().y - HoveredVmsDescriptionHeight();
+		if (ImGui::BeginChild("directoryTree", ImVec2(0, childHeight), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling))
+		{
+			RenderChildren(*baseDirectoryNode);
+		}
+		ImGui::EndChild();
+
+		if (ImGui::BeginChild("hoveredVmsDescription", ImVec2(0, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling))
+		{
+			ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, 0);
+			if (hoveredFile != nullptr)
+			{
+				std::string_view filename = hoveredFile->VMSFilename();
+				ImGui::TextUnformatted(filename.data(), filename.data() + filename.size());
+				std::string error;
+				if (auto vmsData = hoveredFile->GetVMSData(error); vmsData.has_value())
+				{
+					RenderHoveredVmsFileDescription(*vmsData);
+				}
+				else
+				{
+					ImGui::PushTextWrapPos();
+					ImGui::TextUnformatted(error.c_str());
+					ImGui::PopTextWrapPos();
+				}
+			}
+			ImGui::PopStyleVar();
+		}
+		ImGui::EndChild();
+
+		ImGui::EndPopup();
+	}
+};
+
 class VmuManagerPopup
 {
 private:
-	// List of file names found on the VMU(s). Used to clean up associated resources.
-	std::vector<std::string> allFileNames;
+	// List of IDs of textures loaded by this popup, to be unloaded on close
+	std::vector<std::string> textureIDs;
 	// Currently hovered VMS file. Note: must be reset to nullopt if the associated FileSystem block is freed.
-	std::optional<vmufs::DirectoryEntry> hoveredEntry;
+	std::optional<vmufs::VMSData> hoveredFile;
 	// File system of the currently viewed VMU device.
 	std::unique_ptr<vmufs::FileSystem> vmuFile;
 
 	void Close()
 	{
 		ImGui::CloseCurrentPopup();
-		ImguiVmsFileTexture::deferDeleteTextures(allFileNames);
-		hoveredEntry = std::nullopt;
+		ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
+		hoveredFile = std::nullopt;
 		vmuFile = nullptr;
 	}
 
@@ -1076,6 +1365,12 @@ private:
 		ImGui::PushFont(settingsTitleFont, 0.0f);
 		close = ImGui::Button(T("Done"));
 
+		static VMSListPopup vmsListPopup;
+		if (ImGui::Button(vmsListPopup.Title()))
+			vmsListPopup.Open();
+
+		vmsListPopup.Render();
+
 		std::string description = fileSystem.Description();
 		std::string shrunkDescription = middleEllipsis(description, ImGui::GetContentRegionAvail().x);
 		ImGui::TextUnformatted(shrunkDescription.c_str());
@@ -1085,94 +1380,23 @@ private:
 		RenderFreeSpaceMeter(fileSystem);
 	}
 
-	float vmsFileButtonWidth()
-	{
-		return uiScaled(32) + ImGui::GetStyle().FramePadding.x * 2;
-	}
-
-	void RenderVmsFileIcon(vmufs::DirectoryEntry directoryEntry, vmufs::VMSHeader vmsHeader)
-	{
-		std::string filename = directoryEntry.GetFilename();
-		ImguiID id(filename.c_str());
-		ImGui::BeginGroup();
-
-		ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
-		std::string sizeInBlocksString = std::to_string(directoryEntry.GetSizeInBlocks());
-		ImVec2 textSize = ImGui::CalcTextSize(sizeInBlocksString.c_str());
-
-		float width = vmsFileButtonWidth();
-		ImVec2 padding = ImGui::GetStyle().FramePadding;
-		float height = uiScaled(32) + padding.y * 2 + textSize.y;
-
-		ImVec2 pos = ImGui::GetCursorScreenPos();
-		ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(1.0f, 1.0f));
-		ImGui::Button(sizeInBlocksString.c_str(), ImVec2(width, height));
-		if (ImGui::IsItemHovered())
-			hoveredEntry = directoryEntry;
-
-		ImGui::PopStyleVar();
-		ImGui::PopFont();
-
-		ImGui::SetCursorScreenPos(pos + padding);
-		ImguiVmsFileTexture iconTexture(filename, vmsHeader, 0, &allFileNames);
-		iconTexture.draw(ScaledVec2(32, 32));
-		ImGui::EndGroup();
-	}
-
 	void RenderVmsFileList(vmufs::FileSystem& fileSystem)
 	{
 		vmufs::DirectoryTable table = fileSystem.GetDirectoryTable();
 
 		bool first = true;
-		for (vmufs::DirectoryEntry entry : table.GetFiles())
+		for (vmufs::VMSData vmsData : table.GetFiles())
 		{
-			std::optional<vmufs::VMSHeader> header = fileSystem.GetVMSHeader(entry);
-			if (!header.has_value())
-				break; // Failed to read, bail out.
-
 			if (!first)
-			{
-				ImGui::SameLine();
-				// Flow to new line if not enough space
-				if (ImGui::GetContentRegionAvail().x <= vmsFileButtonWidth() + ImGui::GetStyle().ItemSpacing.x)
-					ImGui::NewLine();
-			}
+				gui_FlowLine(vmsFileButtonSize().x);
+
 			first = false;
-			RenderVmsFileIcon(entry, *header);
+
+			bool hovered;
+			RenderVmsFileIcon(vmsData, textureIDs, hovered);
+			if (hovered)
+				hoveredFile = vmsData;
 		}
-	}
-
-	void RenderHoveredVmsFileDescription(vmufs::FileSystem& fileSystem)
-	{
-		if (!hoveredEntry.has_value())
-			return;
-
-		vmufs::DirectoryEntry entry = hoveredEntry.value();
-		std::optional<vmufs::VMSHeader> header = fileSystem.GetVMSHeader(entry);
-		if (!header.has_value())
-			return;
-
-		ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
-		ImGui::TextUnformatted(header->GetDreamcastDescription().c_str());
-		ImGui::SameLine();
-		ImGui::TextUnformatted(entry.GetFileTypeString().c_str());
-
-		ImGui::TextUnformatted(entry.GetFilename().c_str());
-		ImGui::SameLine();
-		ImGui::TextUnformatted(header->GetVMUDescription().c_str());
-
-		vmufs::BCDDate dateBcd = entry.GetDate();
-		// MM/DD/YYYY HH:MM
-		ImGui::Text("%02x/%02x/%02x%02x %02x:%02x",
-			dateBcd.month,
-			dateBcd.day,
-			dateBcd.century,
-			dateBcd.year,
-			dateBcd.hour,
-			dateBcd.minute);
-		ImGui::SameLine();
-		ImGui::Text(T("%d Block(s)"), entry.GetSizeInBlocks());
-		ImGui::PopFont();
 	}
 
 public:
@@ -1203,8 +1427,8 @@ public:
 		bool reconnected = fileSystem.CheckExternalChanges();
 		if (deviceDisconnected || reconnected)
 		{
-			ImguiVmsFileTexture::deferDeleteTextures(allFileNames);
-			hoveredEntry = std::nullopt;
+			ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
+			hoveredFile = std::nullopt;
 			fileSystem.ClearCachedBlocks();
 		}
 
@@ -1227,8 +1451,7 @@ public:
 
 		ImGui::SameLine();
 		ImGui::BeginGroup();
-		float hoveredVmsDescriptionHeight = uiScaled(100);
-		if (ImGui::BeginChild("vmsList", ImVec2(0, ImGui::GetContentRegionAvail().y - hoveredVmsDescriptionHeight), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling))
+		if (ImGui::BeginChild("vmsList", ImVec2(0, ImGui::GetContentRegionAvail().y - HoveredVmsDescriptionHeight()), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling))
 		{
 			RenderVmsFileList(fileSystem);
 		}
@@ -1236,7 +1459,7 @@ public:
 
 		if (ImGui::BeginChild("hoveredVmsDescription", ImVec2(0, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling))
 		{
-			RenderHoveredVmsFileDescription(fileSystem);
+			RenderHoveredVmsFileDescription(hoveredFile);
 		}
 		ImGui::EndChild();
 		ImGui::EndGroup();

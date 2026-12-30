@@ -44,7 +44,7 @@ static void manageSinglePath(const char* label, const char *popupName, config::O
 	if (hasValue)
 	{
 		bool deletePressed;
-		FolderList::Entry(pathOption.get().c_str(), deletePressed);
+		FolderList::EntryDelete(pathOption.get().c_str(), deletePressed);
 		if (deletePressed)
 		{
 			pathOption.get().clear();
@@ -73,7 +73,7 @@ static void managePathList(const char* label, const char *popupName, std::vector
 	{
 		ImguiID id(it - paths.begin());
 		bool deletePressed;
-		FolderList::Entry(it->c_str(), deletePressed);
+		FolderList::EntryDelete(it->c_str(), deletePressed);
 
 		if (deletePressed)
 		{
@@ -295,7 +295,7 @@ void gui_ContentLocations()
 	{
 		ImguiID id(it - contentPaths.begin());
 		bool deletePressed;
-        FolderList::Entry(it->c_str(), deletePressed);
+        FolderList::EntryDelete(it->c_str(), deletePressed);
 
 		if (deletePressed)
 		{

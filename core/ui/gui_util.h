@@ -49,6 +49,9 @@ void ShowHelpMarker(const char* desc);
 float gui_centerIn(float containerSize, float itemSize);
 ImVec2 gui_centerIn(ImVec2 containerSize, ImVec2 itemSize);
 
+// Render the next item on the same line, only if at least 'nextItemWidth' space is available.
+void gui_FlowLine(float nextItemWidth);
+
 // Renders a checkbox with optional help text as a single row.
 bool CheckboxRow(const char* name, bool* value, const char* help = nullptr);
 
@@ -107,7 +110,8 @@ public:
 	static void HeaderImportExport(const char* name, const char* help, bool useSafFilePicker, bool& outImport, bool& outExport);
 	static void Header(const char* name, const char* help);
 	static void Entry(const char* path);
-	static void Entry(const char* path, bool& outDelete);
+	static void EntryDelete(const char* path, bool& outDelete);
+	static void EntryRefresh(const char* path, bool& outRefresh);
 	static void End();
 };
 
@@ -341,8 +345,8 @@ private:
 class ImguiVmsFileTexture : public ImguiTexture
 {
 public:
-	ImguiVmsFileTexture(std::string name, vmufs::VMSHeader vmsHeader, u16 iconIndex, std::vector<std::string>* allFileNames)
-		: name(name), vmsHeader(vmsHeader), iconIndex(iconIndex), allFileNames(allFileNames) {}
+	ImguiVmsFileTexture(std::string name, vmufs::VMSData vmsData, u16 iconIndex, std::vector<std::string>* allFileNames)
+		: name(name), vmsData(vmsData), iconIndex(iconIndex), allFileNames(allFileNames) {}
 
 	ImTextureID getId() override;
 	static void deferDeleteTextures(std::vector<std::string>& names);
@@ -350,7 +354,7 @@ public:
 
 private:
 	std::string name;
-	vmufs::VMSHeader vmsHeader;
+	vmufs::VMSData vmsData;
 	u16 iconIndex;
 	std::vector<std::string>* allFileNames;
 
