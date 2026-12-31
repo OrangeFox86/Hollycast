@@ -64,10 +64,13 @@ namespace vmufs
     const std::string_view VMSFile::VMSFilename() const
     {
         auto lastSlashPos = get_last_slash_pos(vmsPath);
-        if (lastSlashPos == std::string::npos)
-            return std::string_view(vmsPath);
+        std::string_view result(vmsPath);
+        if (lastSlashPos != std::string::npos)
+            result = result.substr(lastSlashPos + 1);
 
-        return std::string_view(vmsPath).substr(lastSlashPos + 1);
+        // We rely on the filename being null terminated
+        verify(result.data()[result.length()] == '\0');
+        return result;
     }
 
     static std::unique_ptr<u8[]> LoadVMSContent(std::string path, u16& outSizeInBlocks, std::string& outError)
@@ -1148,6 +1151,7 @@ namespace vmufs
     {
         while (!IsComplete() && std::chrono::steady_clock::now() < deadline)
         {
+            // std::this_thread::sleep_for(std::chrono::milliseconds(11)); // TODO2: making it slow on purpose
             if (!WriteOnePhase())
                 return false;
         }

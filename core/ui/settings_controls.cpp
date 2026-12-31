@@ -1032,7 +1032,7 @@ static bool RenderVmsFileIcon(vmufs::VMSData vmsData, std::vector<std::string>& 
 	ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(1.0f, 1.0f));
 	ImGui::PushStyleColor(ImGuiCol_Button, selected ? ImGui::GetColorU32(ImGuiCol_ButtonHovered) : ImGui::GetColorU32(ImGuiCol_Button));
 	bool clicked = ImGui::Button(sizeInBlocksString.c_str(), vmsFileButtonSize());
-	outHovered = ImGui::IsItemHovered();
+	outHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
 
 	ImGui::PopStyleColor();
 	ImGui::PopStyleVar();
@@ -1089,6 +1089,7 @@ class VMSListPopup
 	std::optional<VMSFolderNode> baseDirectoryNode;
 	vmufs::VMSFile* selectedFile;
 	std::optional<vmufs::WriteTask> writeInProgress;
+	Toast toast;
 	vmufs::VMSFile* hoveredFile;
 	vmufs::FileSystem* destFileSystem;
 	std::string errorMessage;
@@ -1151,6 +1152,7 @@ class VMSListPopup
 public:
 	void Close()
 	{
+		assert(writeInProgress == std::nullopt); // Close is disallowed while writing
 		ImGui::CloseCurrentPopup();
 		baseDirectoryPath = "";
 		selectedFile = nullptr;
@@ -1163,6 +1165,7 @@ public:
 
 	void Refresh()
 	{
+		assert(writeInProgress == std::nullopt); // Refresh is disallowed while writing
 		baseDirectoryPath = get_writable_data_path("");
 		selectedFile = nullptr;
 		hoveredFile = nullptr;
@@ -1180,79 +1183,7 @@ public:
 		ImGui::OpenPopup(Title());
 	}
 
-	void RenderConfirmImport()
-	{
-		if (!ImGui::BeginPopup(T("Confirm Import")))
-			return;
-
-		if (writeInProgress.has_value())
-		{
-			if (!writeInProgress->WriteUntil(std::chrono::steady_clock::now() + std::chrono::milliseconds(10)))
-			{
-				ERROR_LOG(INPUT, "Copy failed");
-				this->errorMessage = "Copy failed"; // TODO2 present this better
-			}
-
-			if (writeInProgress->IsComplete())
-			{
-				ImGui::Text(T("Import complete"));
-				if (ImGui::Button(T("Close")))
-					ImGui::CloseCurrentPopup();
-			}
-			else
-			{
-				ImGui::Text("%f", writeInProgress->Progress());
-			}
-
-			ImGui::EndPopup();
-			return;
-		}
-
-		assert(selectedFile != nullptr);
-		std::string error;
-		auto vmsData = selectedFile->GetVMSData(error);
-		if (!vmsData.has_value())
-		{
-			ImGui::TextUnformatted(error.c_str());
-			ImGui::EndPopup();
-			return;
-		}
-
-		// TODO2: this isn't localizable as is, just do statement-ey branching, it's ok.
-		auto expectation = destFileSystem->ClassifyCopy(*vmsData);
-		error = expectation == vmufs::CopyExpectation::IOError ? "An unknown error occurred."
-			: expectation == vmufs::CopyExpectation::NotSupported ? "Changing the file type when overwriting is not supported."
-			: expectation == vmufs::CopyExpectation::InsufficientSpace ? ("There is not enough space on " + destFileSystem->Description() + "." )
-			: "";
-		if (!error.empty())
-		{
-			ImGui::TextUnformatted(error.c_str());
-			ImGui::EndPopup();
-			return;
-		}
-
-		assert(selectedFile->VMSFilename()[selectedFile->VMSFilename().length()] == '\0');
-		ImGui::Text(T("Import %s to %s?"), selectedFile->VMSFilename().data(), destFileSystem->Description().c_str());
-		if (expectation == vmufs::CopyExpectation::WillOverwrite)
-			ImGui::Text(T("This will overwrite the file on the destination VMU."));
-		if (ImGui::Button(T("Import")))
-		{
-			writeInProgress = destFileSystem->BeginCopy(*vmsData);
-			if (!writeInProgress.has_value())
-			{
-				ERROR_LOG(INPUT, "Copy failed");
-				this->errorMessage = "Copy failed"; // TODO2
-			}
-		}
-
-		ImGui::SameLine();
-		if (ImGui::Button(T("Cancel")))
-			ImGui::CloseCurrentPopup();
-
-		ImGui::EndPopup();
-	}
-
-	void RenderChildren(VMSFolderNode& node)
+	void RenderChildren(VMSFolderNode& node, int freeBlocksCount)
 	{
 		ImguiID id(node.path);
 
@@ -1260,7 +1191,7 @@ public:
 		{
 			if (ImGui::TreeNode(childNode.name.c_str()))
 			{
-				RenderChildren(childNode);
+				RenderChildren(childNode, freeBlocksCount);
 				ImGui::TreePop();
 			}
 		}
@@ -1280,31 +1211,32 @@ public:
 			std::optional<vmufs::VMSData> vmsData = vmsFile.GetVMSData(error);
 			if (!vmsData.has_value())
 			{
+				ImGui::BeginDisabled();
 				ImGui::Button("?", buttonSize);
-				if (ImGui::IsItemHovered())
+				if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 					hoveredFile = &vmsFile;
+
+				ImGui::EndDisabled();
 			}
 			else
 			{
+				bool disable = freeBlocksCount < vmsData->GetDirectoryEntry().GetSizeInBlocks();
+				ImGui::BeginDisabled(disable);
 				bool hovered;
-				// TODO2: progress dialog and all that jazz.
-				// set selectedFile on click, ensure copy confirm/progress popup is open etc
-				// New approach: just a toast. While copy is ongoing the whole dialog is disabled.
-				// User needs to just sit and watch the bar fill up. If it finished instantly we can just show a little status toast saying we did it.
-				if (RenderVmsFileIcon(*vmsData, textureIDs, false, hovered))
-				{
+				if (RenderVmsFileIcon(*vmsData, textureIDs, selectedFile == &vmsFile, hovered))
 					selectedFile = &vmsFile;
-					ImGui::OpenPopup(T("Confirm Import"));
-					auto task = destFileSystem->BeginCopy(*vmsData);
-					if (!task.has_value() || !task->WriteUntil(std::chrono::steady_clock::time_point::max()))
-					{
-						ERROR_LOG(INPUT, "VMU delete failed for %s", vmsData->GetDirectoryEntry().GetFilename().c_str());
-					}
-					verify(task->IsComplete());
-				}
 
 				if (hovered)
+				{
 					hoveredFile = &vmsFile;
+					if (disable && ImGui::BeginTooltip())
+					{
+						ImGui::TextUnformatted(T("Not enough space"));
+						ImGui::EndTooltip();
+					}
+				}
+
+				ImGui::EndDisabled();
 			}
 
 			ImGui::PopID();
@@ -1322,6 +1254,34 @@ public:
 		if (!begin)
 			return;
 
+		toast.draw();
+
+		if (ImGui::BeginPopupModal(T("Import Progress")))
+		{
+			assert(selectedFile != nullptr);
+			assert(writeInProgress.has_value() && !writeInProgress->IsComplete());
+			ImGui::TextUnformatted(T("Do not disconnect the VMU or close the emulator."));
+			if (!writeInProgress->WriteUntil(std::chrono::steady_clock::now() + std::chrono::milliseconds(10)))
+			{
+				auto message = strprintf(T("Failed to import %s"), selectedFile->VMSFilename().data());
+				toast.show(T("Import error"), "Failed to import file", 5000);
+				writeInProgress = std::nullopt;
+				ImGui::CloseCurrentPopup();
+			}
+			else if (writeInProgress->IsComplete())
+			{
+				auto message = strprintf(T("Imported %s"), selectedFile->VMSFilename().data());
+				toast.show(message, "", 5000);
+				writeInProgress = std::nullopt;
+				ImGui::CloseCurrentPopup();
+			}
+			else
+			{
+				ImGui::Text("%i%% done", (int)(writeInProgress->Progress() * 100));
+			}
+			ImGui::EndPopup();
+		}
+
 		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0, 8.0));
 		bool done = ImGui::Button(T("Done"));
 		ImGui::PopStyleVar();
@@ -1330,6 +1290,42 @@ public:
 			Close();
 			ImGui::EndPopup();
 			return;
+		}
+
+		ImGui::SameLine();
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0, 8.0));
+		ImGui::BeginDisabled(selectedFile == nullptr);
+		bool import = ImGui::Button(T("Import"));
+		ImGui::EndDisabled();
+		ImGui::PopStyleVar();
+		if (import)
+		{
+			assert(selectedFile != nullptr);
+			assert(writeInProgress == std::nullopt);
+			std::string error;
+			auto vmsData = selectedFile->GetVMSData(error);
+			if (!vmsData.has_value())
+			{
+				toast.show(T("Import error"), error, 5000);
+			}
+
+			writeInProgress = destFileSystem->BeginCopy(*vmsData);
+			// Try to write the whole file this frame. Real VMUs write slowly though, so, show progress if not done on the current frame.
+			if (!writeInProgress->WriteUntil(std::chrono::steady_clock::now() + std::chrono::milliseconds(8)))
+			{
+				toast.show(T("Import error"), error, 5000);
+				writeInProgress = std::nullopt;
+			}
+			else if (writeInProgress->IsComplete())
+			{
+				auto message = strprintf(T("Imported %s"), selectedFile->VMSFilename().data());
+				toast.show(message, "", 5000);
+				writeInProgress = std::nullopt;
+			}
+			else
+			{
+				ImGui::OpenPopup(T("Import Progress"));
+			}
 		}
 
 		bool refresh;
@@ -1356,7 +1352,9 @@ public:
 		float childHeight = ImGui::GetContentRegionAvail().y - HoveredVmsDescriptionHeight();
 		if (ImGui::BeginChild("directoryTree", ImVec2(0, childHeight), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling))
 		{
-			RenderChildren(*baseDirectoryNode);
+			auto fatBlock = destFileSystem->GetFATBlock();
+			int freeBlocksCount = fatBlock.has_value() ? fatBlock->CountUserFreeBlocks() : 0;
+			RenderChildren(*baseDirectoryNode, freeBlocksCount);
 		}
 		ImGui::EndChild();
 
@@ -1534,10 +1532,12 @@ public:
 
 		if (deviceDisconnected)
 		{
+			ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
 			if (ImGui::Button(T("Done")))
 				Close();
 
 			ImGui::TextUnformatted(T("Please connect the external VMU to continue."));
+			ImGui::PopFont();
 			ImGui::EndPopup();
 			return;
 		}
@@ -1596,6 +1596,7 @@ public:
 			bool ignored;
 			RenderVmsFileIcon(*selectedFile, textureIDs, false, ignored);
 			ImGui::EndDisabled();
+
 			ImGui::SameLine();
 			ImGui::BeginGroup();
 			std::string filename = selectedFile->GetDirectoryEntry().GetFilename();
