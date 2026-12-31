@@ -1088,6 +1088,7 @@ class VMSListPopup
 	std::vector<std::string> textureIDs;
 	std::optional<VMSFolderNode> baseDirectoryNode;
 	vmufs::VMSFile* selectedFile;
+	std::optional<vmufs::WriteTask> writeInProgress;
 	vmufs::VMSFile* hoveredFile;
 	vmufs::FileSystem* destFileSystem;
 	std::string errorMessage;
@@ -1179,6 +1180,78 @@ public:
 		ImGui::OpenPopup(Title());
 	}
 
+	void RenderConfirmImport()
+	{
+		if (!ImGui::BeginPopup(T("Confirm Import")))
+			return;
+
+		if (writeInProgress.has_value())
+		{
+			if (!writeInProgress->WriteUntil(std::chrono::steady_clock::now() + std::chrono::milliseconds(10)))
+			{
+				ERROR_LOG(INPUT, "Copy failed");
+				this->errorMessage = "Copy failed"; // TODO2 present this better
+			}
+
+			if (writeInProgress->IsComplete())
+			{
+				ImGui::Text(T("Import complete"));
+				if (ImGui::Button(T("Close")))
+					ImGui::CloseCurrentPopup();
+			}
+			else
+			{
+				ImGui::Text("%f", writeInProgress->Progress());
+			}
+
+			ImGui::EndPopup();
+			return;
+		}
+
+		assert(selectedFile != nullptr);
+		std::string error;
+		auto vmsData = selectedFile->GetVMSData(error);
+		if (!vmsData.has_value())
+		{
+			ImGui::TextUnformatted(error.c_str());
+			ImGui::EndPopup();
+			return;
+		}
+
+		// TODO2: this isn't localizable as is, just do statement-ey branching, it's ok.
+		auto expectation = destFileSystem->ClassifyCopy(*vmsData);
+		error = expectation == vmufs::CopyExpectation::IOError ? "An unknown error occurred."
+			: expectation == vmufs::CopyExpectation::NotSupported ? "Changing the file type when overwriting is not supported."
+			: expectation == vmufs::CopyExpectation::InsufficientSpace ? ("There is not enough space on " + destFileSystem->Description() + "." )
+			: "";
+		if (!error.empty())
+		{
+			ImGui::TextUnformatted(error.c_str());
+			ImGui::EndPopup();
+			return;
+		}
+
+		assert(selectedFile->VMSFilename()[selectedFile->VMSFilename().length()] == '\0');
+		ImGui::Text(T("Import %s to %s?"), selectedFile->VMSFilename().data(), destFileSystem->Description().c_str());
+		if (expectation == vmufs::CopyExpectation::WillOverwrite)
+			ImGui::Text(T("This will overwrite the file on the destination VMU."));
+		if (ImGui::Button(T("Import")))
+		{
+			writeInProgress = destFileSystem->BeginCopy(*vmsData);
+			if (!writeInProgress.has_value())
+			{
+				ERROR_LOG(INPUT, "Copy failed");
+				this->errorMessage = "Copy failed"; // TODO2
+			}
+		}
+
+		ImGui::SameLine();
+		if (ImGui::Button(T("Cancel")))
+			ImGui::CloseCurrentPopup();
+
+		ImGui::EndPopup();
+	}
+
 	void RenderChildren(VMSFolderNode& node)
 	{
 		ImguiID id(node.path);
@@ -1215,8 +1288,13 @@ public:
 			{
 				bool hovered;
 				// TODO2: progress dialog and all that jazz.
+				// set selectedFile on click, ensure copy confirm/progress popup is open etc
+				// New approach: just a toast. While copy is ongoing the whole dialog is disabled.
+				// User needs to just sit and watch the bar fill up. If it finished instantly we can just show a little status toast saying we did it.
 				if (RenderVmsFileIcon(*vmsData, textureIDs, false, hovered))
 				{
+					selectedFile = &vmsFile;
+					ImGui::OpenPopup(T("Confirm Import"));
 					auto task = destFileSystem->BeginCopy(*vmsData);
 					if (!task.has_value() || !task->WriteUntil(std::chrono::steady_clock::time_point::max()))
 					{
@@ -1320,6 +1398,8 @@ private:
 	std::optional<vmufs::VMSData> hoveredFile;
 	// File system of the currently viewed VMU device.
 	std::unique_ptr<vmufs::FileSystem> vmuFile;
+
+	VMSListPopup vmsListPopup;
 
 	void Close()
 	{
@@ -1467,7 +1547,6 @@ public:
 		bool closeClicked = ImGui::Button(T("Done"));
 		ImGui::SameLine();
 
-		static VMSListPopup vmsListPopup;
 		if (ImGui::Button(vmsListPopup.Title()))
 			vmsListPopup.Open(&fileSystem);
 

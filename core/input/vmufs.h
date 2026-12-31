@@ -52,6 +52,15 @@ namespace vmufs
     static constexpr int BlockSize = 0x200; // 512b
     static constexpr int BlocksCount = VolumeSizeBytes / BlockSize; // 256
 
+    enum class CopyExpectation
+    {
+        IOError,
+        NotSupported,
+        InsufficientSpace,
+        WillOverwrite,
+        Valid,
+    };
+
     class FileSystem
     {
         friend WriteTask;
@@ -117,15 +126,6 @@ namespace vmufs
         //! Copies the given file to the current file system
         std::optional<WriteTask> BeginCopy(VMSData vmsData);
 
-        enum class CopyExpectation
-        {
-            IOError,
-            NotSupported,
-            InsufficientSpace,
-            WillOverwrite,
-            Valid,
-        };
-
         //! Classify the expected outcome of the copy.
         CopyExpectation ClassifyCopy(VMSData vmsData);
 
@@ -140,7 +140,6 @@ namespace vmufs
         // - failure mid-task could leave the card in a bad state.
         // - Need to check for sufficient space, and estimate how many writes need to be done.
         //    - Includes writes of data files, as well as moves of pre-existing data blocks to make room for game, if applicable.
-
     };
 
     // Allows staggering write operations over time in order to display progress and keep UI responsive.

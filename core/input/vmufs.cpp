@@ -1069,7 +1069,7 @@ namespace vmufs
         return WriteTask(this, std::move(blocksToWrite));
     }
 
-    FileSystem::CopyExpectation FileSystem::ClassifyCopy(VMSData vmsData)
+    CopyExpectation FileSystem::ClassifyCopy(VMSData vmsData)
     {
         auto end = GetDirectoryTable().end();
         auto existingEntry = FindEntryToOverwrite(this, vmsData);
