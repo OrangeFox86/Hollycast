@@ -231,6 +231,11 @@ namespace vmufs
 
         return VMSData(this, DirectoryEntry(dirEntryBuffer.data()));
     }
+    VMSData VMSFile::GetRequiredVMSData()
+    {
+        verify(fileContent != nullptr);
+        return VMSData(this, DirectoryEntry(dirEntryBuffer.data()));
+    }
     // end class VMSFile
 
     // begin class VMSData
@@ -477,21 +482,6 @@ namespace vmufs
             blockID = nextBlockID;
         }
     }
-    int FATBlock::CountUserGameBlocks(int startingFrom)
-	{
-        // Game blocks must start at the beginning of the volume and be contiguous
-        constexpr int maxGameSize = VolumeSizeBytes / 2; // the volume is split into 2 banks, a game can only occupy the first bank
-        constexpr int maxGameBlocksCount = maxGameSize / BlockSize;
-        static_assert(maxGameBlocksCount == 128);
-
-		int count = startingFrom;
-        while (count < maxGameBlocksCount && IsFree(count))
-        {
-            count++;
-        }
-
-		return count;
-	}
     // end class FATBlock
 
     // begin class RootBlock
@@ -840,10 +830,10 @@ namespace vmufs
 
     std::optional<WriteTask> FileSystem::BeginCopy(VMSData vmsData)
     {
-        auto expectation = ClassifyCopy(vmsData);
-        if (expectation != CopyExpectation::Valid && expectation != CopyExpectation::WillOverwrite)
+        auto classification = ClassifyCopy(vmsData);
+        if (classification != CopyDecision::Valid && classification != CopyDecision::WillOverwrite)
         {
-            ERROR_LOG(INPUT, "VMU %s copy failed (error code %d).", Description().c_str(), (int)expectation);
+            ERROR_LOG(INPUT, "VMU %s copy failed (error code %d).", Description().c_str(), (int)classification);
             return std::nullopt;
         }
 
@@ -1072,21 +1062,22 @@ namespace vmufs
         return WriteTask(this, std::move(blocksToWrite));
     }
 
-    CopyExpectation FileSystem::ClassifyCopy(VMSData vmsData)
+    CopyDecision FileSystem::ClassifyCopy(VMSData vmsData)
     {
         auto end = GetDirectoryTable().end();
         auto existingEntry = FindEntryToOverwrite(this, vmsData);
         if (existingEntry != end)
         {
             // Overwrite file case.
+
             if (!(*existingEntry).has_value())
-                return CopyExpectation::IOError;
+                return CopyDecision::IOError;
 
             // Note: changing the file type between data and game has various sharp corners.
             // Such as needing to actually move the file blocks to start of image, or, needing to overwrite both a same-named data file
             // and a game file on the destination image. Since these kinds of changes are very rare, we just won't support it for now.
             if ((*existingEntry)->GetFileType() != vmsData.GetDirectoryEntry().GetFileType())
-                return CopyExpectation::NotSupported;
+                return CopyDecision::NotSupported;
 
             auto oldSize = (*existingEntry)->GetSizeInBlocks();
             auto newSize = vmsData.GetDirectoryEntry().GetSizeInBlocks();
@@ -1095,24 +1086,24 @@ namespace vmufs
             {
                 auto fatBlock = GetFATBlock();
                 if (!fatBlock.has_value())
-                    return CopyExpectation::IOError;
+                    return CopyDecision::IOError;
 
                 if (fatBlock->CountUserFreeBlocks() < sizeDelta)
-                    return CopyExpectation::InsufficientSpace;
+                    return CopyDecision::InsufficientSpace;
             }
 
-            return CopyExpectation::WillOverwrite;
+            return CopyDecision::WillOverwrite;
         }
 
         // New file case.
         auto fatBlock = GetFATBlock();
         if (!fatBlock.has_value())
-            return CopyExpectation::IOError;
+            return CopyDecision::IOError;
 
         if (fatBlock->CountUserFreeBlocks() < vmsData.GetDirectoryEntry().GetSizeInBlocks())
-            return CopyExpectation::InsufficientSpace;
+            return CopyDecision::InsufficientSpace;
 
-        return CopyExpectation::Valid;
+        return CopyDecision::Valid;
     }
     // end class FileSystem
 
@@ -1151,7 +1142,7 @@ namespace vmufs
     {
         while (!IsComplete() && std::chrono::steady_clock::now() < deadline)
         {
-            // std::this_thread::sleep_for(std::chrono::milliseconds(11)); // TODO2: making it slow on purpose
+            std::this_thread::sleep_for(std::chrono::milliseconds(2)); // TODO2: making it slow on purpose
             if (!WriteOnePhase())
                 return false;
         }

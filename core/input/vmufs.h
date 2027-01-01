@@ -52,12 +52,14 @@ namespace vmufs
     static constexpr int BlockSize = 0x200; // 512b
     static constexpr int BlocksCount = VolumeSizeBytes / BlockSize; // 256
 
-    enum class CopyExpectation
+    // Indicates the expected outcome of a copy operation,
+    // including whether or not the copy is possible.
+    enum class CopyDecision
     {
         IOError,
         NotSupported,
         InsufficientSpace,
-        WillOverwrite,
+        WillOverwrite, // Valid, but user must confirm they want to overwrite
         Valid,
     };
 
@@ -127,23 +129,12 @@ namespace vmufs
         std::optional<WriteTask> BeginCopy(VMSData vmsData);
 
         //! Classify the expected outcome of the copy.
-        CopyExpectation ClassifyCopy(VMSData vmsData);
-
-        // https://github.com/OrangeFox86/Hollycast/issues/111
-        // What will save look like?
-        // - return a work list which has a "workUntil()..." or similar API, and a 'float progress()' API.
-        // - because our cache is updated at the same time that we send any writes, the device is not treated as refreshed internally.
-        // - after we are done we do fire the signal to logically reconnect the device to the DC, though.
-        // - the work list can be "pumped" until enough wall clock time passes that we wish to stop.
-        // - consumer approach: 'WorkUntil(allotedTime); RenderProgress();'.
-        // - failure *usually* will be an upfront expression that preconditions are not met.
-        // - failure mid-task could leave the card in a bad state.
-        // - Need to check for sufficient space, and estimate how many writes need to be done.
-        //    - Includes writes of data files, as well as moves of pre-existing data blocks to make room for game, if applicable.
+        CopyDecision ClassifyCopy(VMSData vmsData);
     };
 
     // Allows staggering write operations over time in order to display progress and keep UI responsive.
     // Note: write tasks cannot be canceled, and must be driven to completion or failure.
+    // Failure is denoted by 'WriteUntil' returning false
     class WriteTask
     {
         FileSystem* fileSystem;
@@ -336,6 +327,9 @@ public:
 
         // Preferred public interface for accessing the vms content and directory entry.
         std::optional<VMSData> GetVMSData(std::string& outError);
+
+        // Only valid to use if it is already known that the vmsData loaded successfully.
+        VMSData GetRequiredVMSData();
     };
 
     // Accessor for vms file content and associated directory entry.
@@ -391,8 +385,6 @@ public:
         bool IsFree(u16 blockID);
         int CountUserFreeBlocks();
         void FreeAllBlocks(u16 startFAT);
-        // Count blocks available for saving a game file
-        int CountUserGameBlocks(int startingFrom = 0);
     };
 
     // View over the root block.
