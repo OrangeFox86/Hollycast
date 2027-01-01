@@ -1366,6 +1366,9 @@ public:
 		if (ImGui::BeginPopup(T("Confirm Overwrite")))
 		{
 			verify(selectedFile != nullptr);
+			// We are repeating some work here to find the entry to overwrite.
+			// We could consider using a representation of the 'CopyDecision' which includes which entry would be overwritten,
+			// and storing it in a field. But, it's not very important to avoid the work.
 			auto toOverwrite = destFileSystem->GetDirectoryTable().FindEntryToOverwrite(selectedFile->GetRequiredVMSData());
 			verify((*toOverwrite).has_value());
 			ImGui::Text(T("%s will be overwritten."), (*toOverwrite)->GetFilename().c_str());
