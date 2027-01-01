@@ -901,7 +901,7 @@ namespace vmufs
             auto lastBlockID = entryToCopy.GetSizeInBlocks() - 1;
 
             // Make space for game at start of volume, if needed
-            for (int i = 0; i < lastBlockID; i++)
+            for (int i = 0; i <= lastBlockID; i++)
             {
                 const u16 successor = fatBlock->GetSuccessorBlockID(i);
                 if (successor == FAT_Unallocated)
