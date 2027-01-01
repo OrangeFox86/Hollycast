@@ -1190,14 +1190,14 @@ namespace vmufs
         return *this;
     }
 
-    bool DirectoryTable::Iterator::operator!=(Iterator& other)
-    {
-        return fileSystem != other.fileSystem || index != other.index;
-    }
-
     bool DirectoryTable::Iterator::operator==(Iterator& other)
     {
-        return !(*this != other);
+        return fileSystem == other.fileSystem && index == other.index;
+    }
+
+    bool DirectoryTable::Iterator::operator!=(Iterator& other)
+    {
+        return !(*this == other);
     }
     // end class DirectoryTable::Iterator
 

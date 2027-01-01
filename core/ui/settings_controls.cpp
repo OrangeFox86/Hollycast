@@ -1210,13 +1210,11 @@ public:
 		ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
 	}
 
-	const char* Title() { return T("Import Saves"); }
-
 	void Open(vmufs::FileSystem* destFileSystem)
 	{
 		this->destFileSystem = destFileSystem;
 		Refresh();
-		ImGui::OpenPopup(Title());
+		ImGui::OpenPopup(T("Import Saves"));
 	}
 
 	void RenderChildren(VMSFolderNode& node)
@@ -1321,7 +1319,7 @@ public:
 		ImGui::SetNextWindowSize(min(ImGui::GetIO().DisplaySize, ScaledVec2(600.f, 400.f)), ImGuiCond_Appearing);
 
 		ImGui::PushFont(regularFont, uiNormalFontSize());
-		bool begin = ImGui::BeginPopupModal(Title());
+		bool begin = ImGui::BeginPopupModal(T("Import Saves"));
 		ImGui::PopFont();
 		if (!begin)
 			return;
@@ -1592,7 +1590,7 @@ public:
 		bool closeClicked = ImGui::Button(T("Done"));
 		ImGui::SameLine();
 
-		if (ImGui::Button(vmsListPopup.Title()))
+		if (ImGui::Button(T("Import Saves")))
 			vmsListPopup.Open(&fileSystem);
 
 		ImGui::SameLine();

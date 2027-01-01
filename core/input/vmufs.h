@@ -452,8 +452,8 @@ public:
             std::optional<DirectoryEntry> operator*();
             u16 CurrentBlockID();
             Iterator& operator++();
+            bool operator==(Iterator& other);
             bool operator!=(Iterator& other);
-            bool operator==(Iterator& other); // TODO2: we're not supposed to need this in c++20? Or is it only the other way around?
         };
 
         Iterator begin();
