@@ -1142,7 +1142,7 @@ namespace vmufs
     {
         while (!IsComplete() && std::chrono::steady_clock::now() < deadline)
         {
-            std::this_thread::sleep_for(std::chrono::milliseconds(2)); // TODO2: making it slow on purpose
+            // std::this_thread::sleep_for(std::chrono::milliseconds(2)); // TODO2: making it slow on purpose
             if (!WriteOnePhase())
                 return false;
         }
