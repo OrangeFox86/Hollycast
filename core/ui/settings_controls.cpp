@@ -1081,6 +1081,42 @@ void RenderHoveredVmsFileDescription(std::optional<vmufs::VMSData> hoveredFile)
 	ImGui::PopFont();
 }
 
+void RenderProgress(float fraction, const char* overlay, float width)
+{
+	constexpr ImU32 usedSpaceColor = 0xff4924a4;
+	ImVec2 size(width, ImGui::GetFrameHeight());
+
+	ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
+	ImGui::GetWindowDrawList()->AddRectFilled(
+		ImGui::GetCursorScreenPos(),
+		ImGui::GetCursorScreenPos() + size,
+		ImGui::GetColorU32(ImGuiCol_FrameBg),
+		ImGui::GetStyle().FrameRounding);
+
+	ImVec2 usedSize = ImVec2(size.x * fraction, size.y);
+
+	// The "used space" rect is always drawn at full size, but, a clipping rect is used to cut it off horizontally when partially filled
+	// This makes the rounded edges work out but gives it a flat edge when partially filled
+	ImGui::PushClipRect(ImGui::GetCursorScreenPos(), ImGui::GetCursorScreenPos() + usedSize, true);
+	ImGui::GetWindowDrawList()->AddRectFilled(
+		ImGui::GetCursorScreenPos(),
+		ImGui::GetCursorScreenPos() + size,
+		usedSpaceColor,
+		ImGui::GetStyle().FrameRounding);
+	ImGui::PopClipRect();
+
+	ImVec2 textSize = ImGui::CalcTextSize(overlay);
+	ImVec2 initialPos = ImGui::GetCursorScreenPos();
+	ImVec2 centerOffset = gui_centerIn(size, textSize);
+	ImGui::SetCursorScreenPos(initialPos + centerOffset);
+	ImGui::TextUnformatted(overlay);
+	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + centerOffset.y);
+	ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, 0);
+	ImGui::Dummy(ImVec2(0, 0)); // Avoid 'ImGui::ErrorCheckUsingSetCursorPosToExtendParentBoundaries()' failure
+	ImGui::PopStyleVar();
+	ImGui::PopFont();
+}
+
 // Lists VMS files on disk.
 class VMSListPopup
 {
@@ -1331,6 +1367,7 @@ public:
 		bool confirmedOverwrite = false;
 		if (ImGui::BeginPopup(T("Confirm Overwrite")))
 		{
+			// TODO2: If a game file is overwritten, it won't necessarily have the same name.
 			verify(selectedFile != nullptr);
 			ImGui::Text(T("%s will be overwritten."), selectedFile->GetRequiredVMSData().GetDirectoryEntry().GetFilename().c_str());
 			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0, 8.0));
@@ -1353,16 +1390,18 @@ public:
 			BeginCopyWorker();
 		}
 
-		if (ImGui::BeginPopupModal(T("Import Progress")))
+		if (ImGui::BeginPopupModal(T("Import Progress"), nullptr, ImGuiWindowFlags_NoResize))
 		{
 			verify(selectedFile != nullptr);
 			verify(writeInProgress.has_value() && !writeInProgress->IsComplete());
+			ImGui::TextUnformatted(T("Importing.."));
 			ImGui::TextUnformatted(T("Do not disconnect the VMU or close the emulator."));
 			CopyWorker();
 			if (writeInProgress.has_value())
 			{
-				// TODO2: draw progress bar a la free space meter
-				ImGui::Text("%i%% done", (int)(writeInProgress->Progress() * 100));
+				float fraction = writeInProgress->Progress();
+				std::string overlay = strprintf("%i%% done", (int)(fraction * 100));
+				RenderProgress(fraction, overlay.c_str(), ImGui::GetContentRegionAvail().x);
 			}
 			else
 			{
@@ -1458,45 +1497,10 @@ private:
 			return;
 		}
 
-		constexpr ImU32 usedSpaceColor = 0xff4924a4;
-		// https://github.com/OrangeFox86/Hollycast/issues/111
-		// This color is based on the DC BIOS, but, hard to read without a more contrasting font.
-		// Before stabilizing the feature, will want to either adjust the color(s) or delete this unused color.
-		constexpr ImU32 freeSpaceColor = 0xffafaf89;
-		ImVec2 fullSize = ImVec2(uiScaled(80), ImGui::GetFrameHeight());
-
-		ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
-		ImGui::GetWindowDrawList()->AddRectFilled(
-			ImGui::GetCursorScreenPos(),
-			ImGui::GetCursorScreenPos() + fullSize,
-			ImGui::GetColorU32(ImGuiCol_FrameBg),
-			ImGui::GetStyle().FrameRounding);
-
 		int freeBlocks = fatBlock->CountUserFreeBlocks();
-		float usedProportion = (float)(vmufs::UserRegionSizeBlocks - freeBlocks) / vmufs::UserRegionSizeBlocks;
-		ImVec2 usedSize = ImVec2(fullSize.x * usedProportion, fullSize.y);
-
-		// The "used space" rect is always drawn at full size, but, a clipping rect is used to cut it off horizontally when partially filled
-		// This makes the rounded edges work out but gives it a flat edge when partially filled
-		ImGui::PushClipRect(ImGui::GetCursorScreenPos(), ImGui::GetCursorScreenPos() + usedSize, true);
-		ImGui::GetWindowDrawList()->AddRectFilled(
-			ImGui::GetCursorScreenPos(),
-			ImGui::GetCursorScreenPos() + fullSize,
-			usedSpaceColor,
-			ImGui::GetStyle().FrameRounding);
-		ImGui::PopClipRect();
-
-		std::string freeText = std::string(T("Free: ")) + std::to_string(freeBlocks);
-		ImVec2 textSize = ImGui::CalcTextSize(freeText.c_str());
-		ImVec2 initialPos = ImGui::GetCursorScreenPos();
-		ImVec2 centerOffset = gui_centerIn(fullSize, textSize);
-		ImGui::SetCursorScreenPos(initialPos + centerOffset);
-		ImGui::TextUnformatted(freeText.c_str());
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + centerOffset.y);
-		ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, 0);
-		ImGui::Dummy(ImVec2(0, 0)); // Avoid 'ImGui::ErrorCheckUsingSetCursorPosToExtendParentBoundaries()' failure
-		ImGui::PopStyleVar();
-		ImGui::PopFont();
+		float fraction = (float)(vmufs::UserRegionSizeBlocks - freeBlocks) / vmufs::UserRegionSizeBlocks;
+		std::string overlay = strprintf(T("Free: %d"), freeBlocks);
+		RenderProgress(fraction, overlay.c_str(), uiScaled(80));
 	}
 
 	void RenderVmuList(vmufs::FileSystem& fileSystem)
@@ -1554,7 +1558,7 @@ public:
 	void Render(int bus, int port)
 	{
 		ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSize(min(ImGui::GetIO().DisplaySize, ScaledVec2(450.f, 300.f)), ImGuiCond_Appearing);
+		ImGui::SetNextWindowSize(min(ImGui::GetIO().DisplaySize, ScaledVec2(600.f, 440.f)), ImGuiCond_Appearing);
 
 		if (!ImGui::BeginPopupModal(T("VMU Manager")))
 			return;
@@ -1628,7 +1632,7 @@ public:
 		if (deleteClicked)
 			ImGui::OpenPopup(T("Confirm Delete"));
 
-		if (ImGui::BeginPopupModal(T("Confirm Delete")))
+		if (ImGui::BeginPopupModal(T("Confirm Delete"), nullptr, ImGuiWindowFlags_NoResize))
 		{
 			assert(selectedFile.has_value());
 			ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
