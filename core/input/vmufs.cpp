@@ -797,37 +797,6 @@ namespace vmufs
         return WriteTask(fileSystem, std::move(blocks));
     }
 
-    DirectoryTable::Iterator FindEntryToOverwrite(FileSystem* fileSystem, VMSData vmsData)
-    {
-        DirectoryEntry entryToCopy = vmsData.GetDirectoryEntry();
-        u8* rawFilename = entryToCopy.GetRawFilename();
-        bool entryIsGame = entryToCopy.GetFileType() == FileType::Game;
-
-        DirectoryTable table = fileSystem->GetDirectoryTable();
-        DirectoryTable::Iterator end = table.end();
-        // First match a file with the same filename
-        for (auto tableIter = table.begin(); tableIter != end && (*tableIter).has_value(); ++tableIter)
-        {
-            if (memcmp((*tableIter)->GetRawFilename(), rawFilename, DirectoryEntry::FilenameLength) == 0)
-            {
-                return tableIter;
-            }
-        }
-
-        // No filename matched. If source is a game and dest FS already has a game, we will overwrite that
-        if (entryIsGame)
-        {
-            for (auto tableIter = table.begin(); tableIter != end && (*tableIter).has_value(); ++tableIter)
-            {
-                if ((*tableIter)->GetFileType() == FileType::Game)
-                    return tableIter;
-            }
-        }
-
-
-        return end;
-    }
-
     std::optional<WriteTask> FileSystem::BeginCopy(VMSData vmsData)
     {
         auto classification = ClassifyCopy(vmsData);
@@ -838,9 +807,8 @@ namespace vmufs
         }
 
         DirectoryEntry entryToCopy = vmsData.GetDirectoryEntry();
-        DirectoryTable::Iterator destEntryIter = FindEntryToOverwrite(this, vmsData);
-
         DirectoryTable table = GetDirectoryTable();
+        DirectoryTable::Iterator destEntryIter = table.FindEntryToOverwrite(vmsData);
         DirectoryTable::Iterator end = table.end();
         if (destEntryIter == end)
         {
@@ -1064,8 +1032,9 @@ namespace vmufs
 
     CopyDecision FileSystem::ClassifyCopy(VMSData vmsData)
     {
-        auto end = GetDirectoryTable().end();
-        auto existingEntry = FindEntryToOverwrite(this, vmsData);
+        auto table = GetDirectoryTable();
+        auto end = table.end();
+        auto existingEntry = table.FindEntryToOverwrite(vmsData);
         if (existingEntry != end)
         {
             // Overwrite file case.
@@ -1225,6 +1194,36 @@ namespace vmufs
         }
 
         return result;
+    }
+
+    DirectoryTable::Iterator DirectoryTable::FindEntryToOverwrite(VMSData vmsData)
+    {
+        DirectoryEntry entryToCopy = vmsData.GetDirectoryEntry();
+        u8* rawFilename = entryToCopy.GetRawFilename();
+        bool entryIsGame = entryToCopy.GetFileType() == FileType::Game;
+
+        auto endIter = end();
+        // First match a file with the same filename
+        for (auto tableIter = begin(); tableIter != endIter && (*tableIter).has_value(); ++tableIter)
+        {
+            if (memcmp((*tableIter)->GetRawFilename(), rawFilename, DirectoryEntry::FilenameLength) == 0)
+            {
+                return tableIter;
+            }
+        }
+
+        // No filename matched. If source is a game and dest FS already has a game, we will overwrite that
+        if (entryIsGame)
+        {
+            for (auto tableIter = begin(); tableIter != endIter && (*tableIter).has_value(); ++tableIter)
+            {
+                if ((*tableIter)->GetFileType() == FileType::Game)
+                    return tableIter;
+            }
+        }
+
+
+        return endIter;
     }
     // end class DirectoryTable
 

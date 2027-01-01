@@ -1365,9 +1365,10 @@ public:
 		bool confirmedOverwrite = false;
 		if (ImGui::BeginPopup(T("Confirm Overwrite")))
 		{
-			// TODO2: If a game file is overwritten, it won't necessarily have the same name.
 			verify(selectedFile != nullptr);
-			ImGui::Text(T("%s will be overwritten."), selectedFile->GetRequiredVMSData().GetDirectoryEntry().GetFilename().c_str());
+			auto toOverwrite = destFileSystem->GetDirectoryTable().FindEntryToOverwrite(selectedFile->GetRequiredVMSData());
+			verify((*toOverwrite).has_value());
+			ImGui::Text(T("%s will be overwritten."), (*toOverwrite)->GetFilename().c_str());
 			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0, 8.0));
 			if (ImGui::Button(T("Overwrite")))
 			{

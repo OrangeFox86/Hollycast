@@ -460,6 +460,7 @@ public:
         Iterator end();
 
         std::vector<VMSData> GetFiles();
+        Iterator FindEntryToOverwrite(VMSData data);
     };
 
     // This is a flags enum. Therefore it is not declared using enum class.
