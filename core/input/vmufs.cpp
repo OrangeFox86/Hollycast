@@ -773,10 +773,10 @@ namespace vmufs
 
             const u16 source = i;
 
-            // 'source' needs to be available for a game we are saving. Move it out of the way.
+            // 'source' needs to be available for a game we are saving. Move its content out of the way.
             // - Find an available 'dest' block.
-            // - Find the predecessor block, or directory entry, which points to 'source'. Change it to point to 'dest'.
-            // - Make 'dest' point to the successor of 'source'. Mark 'source' as free.
+            // - Find either the predecessor block or directory entry which points to 'source'. Change it to point to 'dest'.
+            // - Give 'dest' the same successor as 'source'. Mark 'source' as free.
             // - Move the data from 'source' to 'dest'.
             u16 dest = 0xffff;
             for (int j = UserRegionLastBlockID - 1; j >= 0; j--)
@@ -840,7 +840,7 @@ namespace vmufs
 
             memcpy(flashBlocks[dest].data(), data, BlockSize);
             blocksToWrite.push_back(dest);
-            // Move 'i' to 'dest' and mark 'i' as free.
+            // Set 'dest' successor and mark 'i' as free.
             fatBlock->SetSuccessorBlockID(dest, successor);
             fatBlock->SetSuccessorBlockID(i, FAT_Unallocated);
         }
@@ -848,9 +848,9 @@ namespace vmufs
         return true;
     }
 
-    // Copy a file which already exists on the destination with the same length.
+    // Overwrite an existing file with a new file of the same length.
     // This allows us to skip writing the FAT block, and possibly skip writing some data blocks
-    static std::optional<WriteTask> BeginCopyPreExistingSameLength(FileSystem* fileSystem, DirectoryTable::Iterator existingEntryIter, VMSData vmsData)
+    static std::optional<WriteTask> BeginOverwriteSameLength(FileSystem* fileSystem, DirectoryTable::Iterator existingEntryIter, VMSData vmsData)
     {
         std::optional<FATBlock> fatBlock = fileSystem->GetFATBlock();
         if (!fatBlock.has_value())
@@ -945,7 +945,7 @@ namespace vmufs
         else if ((*destEntryIter)->GetSizeInBlocks() == entryToCopy.GetSizeInBlocks())
         {
             // Special case: a file already exists with the same name and same length
-            return BeginCopyPreExistingSameLength(this, destEntryIter, vmsData);
+            return BeginOverwriteSameLength(this, destEntryIter, vmsData);
         }
         else
         {
@@ -987,18 +987,12 @@ namespace vmufs
             {
                 u8* sourceBlock = reader.GetCurrentBlock();
                 if (sourceBlock == nullptr)
-                {
-                    ERROR_LOG(INPUT, "Failed to read block");
                     return std::nullopt;
-                }
 
                 memcpy(flashBlocks[i].data(), sourceBlock, BlockSize);
                 blocksToWrite.push_back(i);
                 if (i != lastBlockID && !reader.MoveNext())
-                {
-                    ERROR_LOG(INPUT, "Failed to read block");
                     return std::nullopt;
-                }
             }
         }
         else
@@ -1010,7 +1004,7 @@ namespace vmufs
             }
 
             u16 startFAT = 0xffff;
-            // Data files are generally written from the end toward the start (tends to leave more space for a game)
+            // Data files are written from the end toward the start to leave more space for a game at the start
             for (int i = UserRegionLastBlockID - 1; i >= 0; i--)
             {
                 if (fatBlock->IsFree(i))
@@ -1027,7 +1021,7 @@ namespace vmufs
             while (true)
             {
                 u8* sourceBlock = reader.GetCurrentBlock();
-                if (sourceBlock == nullptr) // TODO2: nulls coming out these should log error internally
+                if (sourceBlock == nullptr)
                     return std::nullopt;
 
                 memcpy(flashBlocks[blockID].data(), sourceBlock, BlockSize);
@@ -1231,7 +1225,6 @@ namespace vmufs
     {
         DirectoryEntry entryToCopy = vmsData.GetDirectoryEntry();
         u8* rawFilename = entryToCopy.GetRawFilename();
-        bool entryIsGame = entryToCopy.GetFileType() == FileType::Game;
 
         auto endIter = end();
         // First match a file with the same filename
@@ -1244,7 +1237,7 @@ namespace vmufs
         }
 
         // No filename matched. If source is a game and dest FS already has a game, we will overwrite that
-        if (entryIsGame)
+        if (entryToCopy.GetFileType() == FileType::Game)
         {
             for (auto tableIter = begin(); tableIter != endIter && (*tableIter).has_value(); ++tableIter)
             {

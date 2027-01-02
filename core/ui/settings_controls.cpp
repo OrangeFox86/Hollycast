@@ -1266,7 +1266,18 @@ public:
 					hoveredFile = &vmsFile;
 					if (disable && ImGui::BeginTooltip())
 					{
-						ImGui::TextUnformatted(T("Not enough space"));
+						if (decision == vmufs::CopyDecision::InsufficientSpace)
+							ImGui::TextUnformatted(T("Not enough space"));
+						else if (decision == vmufs::CopyDecision::IOError)
+							ImGui::TextUnformatted(T("An I/O error occurred"));
+						else if (decision == vmufs::CopyDecision::NotSupported)
+							ImGui::TextUnformatted(T("Copying this file is not supported. Try deleting the pre-existing file from the VMU first."));
+						else
+						{
+							assert(false);
+							ImGui::TextUnformatted(T("An unknown error occurred. This is a bug."));
+						}
+
 						ImGui::EndTooltip();
 					}
 				}
@@ -1284,6 +1295,7 @@ public:
 	{
 		assert(selectedFile != nullptr);
 		assert(writeInProgress != std::nullopt);
+		// Note: 8ms is chosen because the deadline shouldn't be later than DreamPicoPort's 10ms delay, and 8ms is about half a frame at 60fps.
 		if (!writeInProgress->WriteUntil(std::chrono::steady_clock::now() + std::chrono::milliseconds(8)))
 		{
 			auto message = strprintf(T("Failed to import %s"), selectedFile->VMSFilename().data());
@@ -1316,7 +1328,7 @@ public:
 	void Render()
 	{
 		ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSize(min(ImGui::GetIO().DisplaySize, ScaledVec2(600.f, 400.f)), ImGuiCond_Appearing);
+		ImGui::SetNextWindowSize(min(ImGui::GetIO().DisplaySize, ScaledVec2(600.f, 440.f)), ImGuiCond_Appearing);
 
 		ImGui::PushFont(regularFont, uiNormalFontSize());
 		bool begin = ImGui::BeginPopupModal(T("Import Saves"));
@@ -1366,7 +1378,8 @@ public:
 		if (ImGui::BeginPopup(T("Confirm Overwrite")))
 		{
 			verify(selectedFile != nullptr);
-			// We are repeating some work here to find the entry to overwrite.
+			verify(writeInProgress == std::nullopt);
+			// We are repeating some work here to find the entry to overwrite, which in the game case may have a different name than the new file.
 			// We could consider using a representation of the 'CopyDecision' which includes which entry would be overwritten,
 			// and storing it in a field. But, it's not very important to avoid the work.
 			auto toOverwrite = destFileSystem->GetDirectoryTable().FindEntryToOverwrite(selectedFile->GetRequiredVMSData());
