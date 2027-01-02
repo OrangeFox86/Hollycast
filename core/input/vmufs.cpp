@@ -739,6 +739,101 @@ namespace vmufs
         return WriteTask(this, { FATBlockID, directoryBlockID });
     }
 
+    // Move data blocks in 'fileSystem' as needed to allow writing
+    // a game of size 'requiredSize' contiguously to the start of the volume.
+    // The volume must already have enough free space prior to calling.
+    bool FileSystem::DefragmentGameRegion(u16 requiredSize, std::vector<u16>& blocksToWrite)
+    {
+        auto fatBlock = GetFATBlock();
+        if (!fatBlock.has_value())
+            return false;
+
+        assert(fatBlock->CountUserFreeBlocks() >= requiredSize);
+        auto table = GetDirectoryTable();
+        auto end = table.end();
+        for (int i = 0; i < requiredSize; i++)
+        {
+            const u16 successor = fatBlock->GetSuccessorBlockID(i);
+            if (successor == FAT_Unallocated)
+                continue; // 'i' is free
+
+            const u16 source = i;
+
+            // 'source' needs to be available for a game we are saving. Move it out of the way.
+            // - Find an available 'dest' block.
+            // - Find the predecessor block, or directory entry, which points to 'source'. Change it to point to 'dest'.
+            // - Make 'dest' point to the successor of 'source'. Mark 'source' as free.
+            // - Move the data from 'source' to 'dest'.
+            u16 dest = 0xffff;
+            for (int j = UserRegionLastBlockID - 1; j >= 0; j--)
+            {
+                if (fatBlock->IsFree(j))
+                {
+                    dest = j;
+                    break;
+                }
+            }
+            verify(dest < BlocksCount); // We already checked that the volume has enough space
+
+            // Find predecessor of 'source'
+            u16 predecessorBlockID = 0xffff;
+            for (int j = UserRegionLastBlockID - 1; j >= 0; j--)
+            {
+                if (fatBlock->GetSuccessorBlockID(j) != source)
+                    continue;
+
+                predecessorBlockID = j;
+                break;
+            }
+
+            if (predecessorBlockID == 0xffff)
+            {
+                // No predecessor found in the FAT. Find and modify the directory block which has this as its StartFAT.
+                auto tableIter = table.begin();
+                for (; tableIter != end; ++tableIter)
+                {
+                    if (!(*tableIter).has_value())
+                        return false; // I/O error
+
+                    if ((*tableIter)->GetStartFAT() == source)
+                        break;
+                }
+                if (tableIter == end)
+                {
+                    // Nothing anywhere points to 'source'.
+                    ERROR_LOG(INPUT, "VMU %s copy failed. File system is malformed.", Description().c_str());
+                    return false;
+                }
+
+                (*tableIter)->SetStartFAT(dest);
+                u16 destEntryBlockID = tableIter.CurrentBlockID();
+                // We also need to write the directory block we are modifying
+                if (std::find(blocksToWrite.begin(), blocksToWrite.end(), destEntryBlockID) == blocksToWrite.end())
+                    blocksToWrite.push_back(destEntryBlockID);
+            }
+            else
+            {
+                fatBlock->SetSuccessorBlockID(predecessorBlockID, dest);
+            }
+
+            // Move data from 'i' to 'dest'.
+            u8* data = GetBlock(i);
+            if (data == nullptr)
+            {
+                ERROR_LOG(INPUT, "Failed to read block");
+                return false;
+            }
+
+            memcpy(flashBlocks[dest].data(), data, BlockSize);
+            blocksToWrite.push_back(dest);
+            // Move 'i' to 'dest' and mark 'i' as free.
+            fatBlock->SetSuccessorBlockID(dest, successor);
+            fatBlock->SetSuccessorBlockID(i, FAT_Unallocated);
+        }
+
+        return true;
+    }
+
     // Copy a file which already exists on the destination with the same length.
     // This allows us to skip writing the FAT block, and possibly skip writing some data blocks
     static std::optional<WriteTask> BeginCopyPreExistingSameLength(FileSystem* fileSystem, DirectoryTable::Iterator existingEntryIter, VMSData vmsData)
@@ -866,88 +961,9 @@ namespace vmufs
         {
             // A game file must be contiguous at the start of the volume
             (*destEntryIter)->SetStartFAT(0);
-            auto lastBlockID = entryToCopy.GetSizeInBlocks() - 1;
-
-            // Make space for game at start of volume, if needed
-            for (int i = 0; i <= lastBlockID; i++)
-            {
-                const u16 successor = fatBlock->GetSuccessorBlockID(i);
-                if (successor == FAT_Unallocated)
-                    continue; // 'i' is free
-
-                const u16 source = i;
-
-                // 'source' needs to be available for a game we are saving. Move it out of the way.
-                // - Find an available 'dest' block.
-                // - Find the predecessor block, or directory entry, which points to 'source'. Change it to point to 'dest'.
-                // - Make 'dest' point to the successor of 'source'. Mark 'source' as free.
-                // - Move the data from 'source' to 'dest'.
-                u16 dest = 0xffff;
-                for (int j = UserRegionLastBlockID - 1; j >= 0; j--)
-                {
-                    if (fatBlock->IsFree(j))
-                    {
-                        dest = j;
-                        break;
-                    }
-                }
-                verify(dest < BlocksCount); // We already checked that the volume has enough space
-
-                // Find predecessor of 'source'
-                u16 predecessorBlockID = 0xffff;
-                for (int j = UserRegionLastBlockID - 1; j >= 0; j--)
-                {
-                    if (fatBlock->GetSuccessorBlockID(j) != source)
-                        continue;
-
-                    predecessorBlockID = j;
-                    break;
-                }
-
-                if (predecessorBlockID == 0xffff)
-                {
-                    // No predecessor found in the FAT. Find and modify the directory block which has this as its StartFAT.
-                    auto tableIter = table.begin();
-                    for (; tableIter != end; ++tableIter)
-                    {
-                        if (!(*tableIter).has_value())
-                            return std::nullopt; // I/O error
-
-                        if ((*tableIter)->GetStartFAT() == source)
-                            break;
-                    }
-                    if (tableIter == end)
-                    {
-                        // Nothing anywhere points to 'source'.
-                        ERROR_LOG(INPUT, "VMU %s copy failed. File system is malformed.", Description().c_str());
-                        return std::nullopt;
-                    }
-
-                    (*tableIter)->SetStartFAT(dest);
-                    u16 destEntryBlockID = tableIter.CurrentBlockID();
-                    // We also need to write the directory block we are modifying
-                    if (std::find(blocksToWrite.begin(), blocksToWrite.end(), destEntryBlockID) == blocksToWrite.end())
-                        blocksToWrite.push_back(destEntryBlockID);
-                }
-                else
-                {
-                    fatBlock->SetSuccessorBlockID(predecessorBlockID, dest);
-                }
-
-                // Move data from 'i' to 'dest'.
-                u8* data = GetBlock(i);
-                if (data == nullptr)
-                {
-                    ERROR_LOG(INPUT, "Failed to read block");
-                    return std::nullopt;
-                }
-
-                memcpy(flashBlocks[dest].data(), data, BlockSize);
-                blocksToWrite.push_back(dest);
-                // Move 'i' to 'dest' and mark 'i' as free.
-                fatBlock->SetSuccessorBlockID(dest, successor);
-                fatBlock->SetSuccessorBlockID(i, FAT_Unallocated);
-            }
+            u16 size = entryToCopy.GetSizeInBlocks();
+            u16 lastBlockID = size - 1;
+            DefragmentGameRegion(size, blocksToWrite);
 
             // Setup the FAT for the game. Any blocks taking up space should be free now.
             for (int i = 0; i < lastBlockID; i++)
@@ -979,7 +995,12 @@ namespace vmufs
         }
         else
         {
-            verify(entryToCopy.GetFileType() == FileType::Data);
+            if (entryToCopy.GetFileType() != FileType::Data)
+            {
+                ERROR_LOG(INPUT, "%s has unexpected file type %d", entryToCopy.GetFilename().c_str(), entryToCopy.GetFileType());
+                return std::nullopt;
+            }
+
             u16 startFAT = 0xffff;
             // Data files are generally written from the end toward the start (tends to leave more space for a game)
             for (int i = UserRegionLastBlockID - 1; i >= 0; i--)

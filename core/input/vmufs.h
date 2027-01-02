@@ -89,6 +89,7 @@ namespace vmufs
 
         bool WriteBlockPhase(u16 blockID, u32 phase);
         bool CommitBlockWrite(u16 blockID);
+        bool DefragmentGameRegion(u16 requiredSize, std::vector<u16>& blocksToWrite);
 
     public:
         explicit FileSystem(int bus, int port)
