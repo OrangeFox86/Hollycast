@@ -548,12 +548,16 @@ namespace vmufs
         // Note: we are sending the 'BlockRead' command, even if the device didn't say it has a storage function.
         // In this case, we are expecting the read to simply fail.
         if (rxMsg.command != MDRS_DataTransfer)
+        {
+            // Not a warning right now since this might be expected e.g. if a jump pack is used.
+		    DEBUG_LOG(INPUT, "Unexpected BlockRead reply: %d", rxMsg.command);
             return nullptr;
+        }
 
         // rxMsg starts with function code (32 bits), then block number (32 bits), then block data
         if (rxMsg.getDataSize() < BlockSize + 8)
         {
-		    DEBUG_LOG(INPUT, "Unexpected BlockRead response size: %d", rxMsg.getDataSize());
+		    WARN_LOG(INPUT, "Unexpected BlockRead response size: %d", rxMsg.getDataSize());
             return nullptr;
         }
 
@@ -567,19 +571,20 @@ namespace vmufs
 
     bool FileSystem::WriteBlockPhase(u16 blockID, u32 phase)
     {
-        auto blockIter = flashBlocks.find(blockID);
-        verify(blockIter != flashBlocks.end());
-        u8* block = blockIter->second.data();
-
-        verify(block != nullptr);
-        verify(blockID < vmufs::BlocksCount);
-
-        constexpr int phaseSize = 128;
-        static_assert(phaseSize == BlockSize / WriteTask::WritePhasesPerBlock);
-
         // Do not write if caller hasn't indicated they are ready to write to the latest version.
         if (vmuDevice == nullptr || reconnectVersion != vmuDevice->reconnect_version)
             return false;
+
+        // Caller must ensure the block is already present and populated
+        verify(blockID < vmufs::BlocksCount);
+        auto blockIter = flashBlocks.find(blockID);
+        verify(blockIter != flashBlocks.end());
+
+        u8* block = blockIter->second.data();
+        verify(block != nullptr);
+
+        constexpr int phaseSize = 128;
+        static_assert(phaseSize == BlockSize / WriteTask::WritePhasesPerBlock);
 
         MapleMsg msg{};
         msg.command = MDCF_BlockWrite;
@@ -652,13 +657,25 @@ namespace vmufs
     std::optional<FATBlock> FileSystem::GetFATBlock()
     {
         u8* block = GetBlock(FATBlockID);
-        return block == nullptr ? std::nullopt : std::optional(FATBlock(block));
+        if (block == nullptr)
+        {
+            WARN_LOG(INPUT, "%s: Failed to read FAT block", Description().c_str());
+            return std::nullopt;
+        }
+
+        return FATBlock(block);
     }
 
     std::optional<RootBlock> FileSystem::GetRootBlock()
     {
         u8* block = GetBlock(RootBlockID);
-        return block == nullptr ? std::nullopt : std::optional(RootBlock(block));
+        if (block == nullptr)
+        {
+            WARN_LOG(INPUT, "%s: Failed to read FAT block", Description().c_str());
+            return std::nullopt;
+        }
+
+        return RootBlock(block);
     }
 
     // Note: we would normally prefer to RawDma() here. We don't because dma'ing to query attached devices,
@@ -728,10 +745,7 @@ namespace vmufs
 
         auto fatBlock = GetFATBlock();
         if (!fatBlock.has_value())
-        {
-            ERROR_LOG(INPUT, "Failed to read FAT block");
             return std::nullopt;
-        }
 
         fatBlock->FreeAllBlocks(entry.GetStartFAT());
         entry.Clear();
@@ -939,20 +953,14 @@ namespace vmufs
             // Handle it by freeing its blocks in the FAT. Then we will proceed as if 'destEntryIter' is a new entry.
             auto fatBlock = GetFATBlock();
             if (!fatBlock.has_value())
-            {
-                ERROR_LOG(INPUT, "Failed to read FAT block");
                 return std::nullopt;
-            }
 
             fatBlock->FreeAllBlocks((*destEntryIter)->GetStartFAT());
         }
 
         auto fatBlock = GetFATBlock();
         if (!fatBlock.has_value())
-        {
-            ERROR_LOG(INPUT, "Failed to read FAT block");
             return std::nullopt;
-        }
 
         (*destEntryIter)->CopyFrom(entryToCopy);
         std::vector<u16> blocksToWrite{ FATBlockID, destEntryIter.CurrentBlockID() };
@@ -1166,7 +1174,10 @@ namespace vmufs
         int blockID = CurrentBlockID();
         u8* block = fileSystem->GetBlock(blockID);
         if (block == nullptr)
+        {
+            WARN_LOG(INPUT, "%s: Failed to read directory", fileSystem->Description().c_str());
             return std::nullopt;
+        }
 
         int entryID = index % EntriesPerBlock;
         int entryOffset = entryID * DirectoryEntry::Size;
