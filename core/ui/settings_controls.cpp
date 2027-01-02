@@ -1019,7 +1019,7 @@ static ImVec2 vmsFileButtonSize()
 	) + ImGui::GetStyle().FramePadding * 2;
 }
 
-static bool RenderVmsFileIcon(vmufs::VMSData vmsData, std::vector<std::string>& allFileNames, bool& outHovered)
+static bool RenderVmsFileIcon(vmufs::VMSData vmsData, std::vector<std::string>& textureIDs, bool selected, bool& outHovered)
 {
 	std::string filename = vmsData.GetDirectoryEntry().GetFilename();
 	ImguiID id(filename.c_str());
@@ -1030,14 +1030,16 @@ static bool RenderVmsFileIcon(vmufs::VMSData vmsData, std::vector<std::string>& 
 
 	ImVec2 pos = ImGui::GetCursorScreenPos();
 	ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(1.0f, 1.0f));
+	ImGui::PushStyleColor(ImGuiCol_Button, selected ? ImGui::GetColorU32(ImGuiCol_ButtonHovered) : ImGui::GetColorU32(ImGuiCol_Button));
 	bool clicked = ImGui::Button(sizeInBlocksString.c_str(), vmsFileButtonSize());
-	outHovered = ImGui::IsItemHovered();
+	outHovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
 
+	ImGui::PopStyleColor();
 	ImGui::PopStyleVar();
 	ImGui::PopFont();
 
 	ImGui::SetCursorScreenPos(pos + ImGui::GetStyle().FramePadding);
-	ImguiVmsFileTexture iconTexture(filename, vmsData, 0, &allFileNames);
+	ImguiVmsFileTexture iconTexture(filename, vmsData, 0, &textureIDs);
 	iconTexture.draw(ScaledVec2(32, 32));
 	ImGui::EndGroup();
 
@@ -1079,13 +1081,53 @@ void RenderHoveredVmsFileDescription(std::optional<vmufs::VMSData> hoveredFile)
 	ImGui::PopFont();
 }
 
+void RenderProgress(float fraction, const char* overlay, float width)
+{
+	constexpr ImU32 usedSpaceColor = 0xff4924a4;
+	ImVec2 size(width, ImGui::GetFrameHeight());
+
+	ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
+	ImGui::GetWindowDrawList()->AddRectFilled(
+		ImGui::GetCursorScreenPos(),
+		ImGui::GetCursorScreenPos() + size,
+		ImGui::GetColorU32(ImGuiCol_FrameBg),
+		ImGui::GetStyle().FrameRounding);
+
+	ImVec2 usedSize = ImVec2(size.x * fraction, size.y);
+
+	// The "used space" rect is always drawn at full size, but, a clipping rect is used to cut it off horizontally when partially filled
+	// This makes the rounded edges work out but gives it a flat edge when partially filled
+	ImGui::PushClipRect(ImGui::GetCursorScreenPos(), ImGui::GetCursorScreenPos() + usedSize, true);
+	ImGui::GetWindowDrawList()->AddRectFilled(
+		ImGui::GetCursorScreenPos(),
+		ImGui::GetCursorScreenPos() + size,
+		usedSpaceColor,
+		ImGui::GetStyle().FrameRounding);
+	ImGui::PopClipRect();
+
+	ImVec2 textSize = ImGui::CalcTextSize(overlay);
+	ImVec2 initialPos = ImGui::GetCursorScreenPos();
+	ImVec2 centerOffset = gui_centerIn(size, textSize);
+	ImGui::SetCursorScreenPos(initialPos + centerOffset);
+	ImGui::TextUnformatted(overlay);
+	ImGui::SetCursorPosY(ImGui::GetCursorPosY() + centerOffset.y);
+	ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, 0);
+	ImGui::Dummy(ImVec2(0, 0)); // Avoid 'ImGui::ErrorCheckUsingSetCursorPosToExtendParentBoundaries()' failure
+	ImGui::PopStyleVar();
+	ImGui::PopFont();
+}
+
 // Lists VMS files on disk.
 class VMSListPopup
 {
 	std::string baseDirectoryPath;
 	std::vector<std::string> textureIDs;
 	std::optional<VMSFolderNode> baseDirectoryNode;
+	vmufs::VMSFile* selectedFile;
+	std::optional<vmufs::WriteTask> writeInProgress;
+	Toast toast;
 	vmufs::VMSFile* hoveredFile;
+	vmufs::FileSystem* destFileSystem;
 	std::string errorMessage;
 
 	// Returns nullopt if no vms's exist under the subtree. Can also throw.
@@ -1146,9 +1188,12 @@ class VMSListPopup
 public:
 	void Close()
 	{
+		assert(writeInProgress == std::nullopt); // Close is disallowed while writing
 		ImGui::CloseCurrentPopup();
 		baseDirectoryPath = "";
+		selectedFile = nullptr;
 		hoveredFile = nullptr;
+		destFileSystem = nullptr;
 		baseDirectoryNode = {};
 		errorMessage = "";
 		ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
@@ -1156,19 +1201,20 @@ public:
 
 	void Refresh()
 	{
+		assert(writeInProgress == std::nullopt); // Refresh is disallowed while writing
 		baseDirectoryPath = get_writable_data_path("");
+		selectedFile = nullptr;
 		hoveredFile = nullptr;
 		baseDirectoryNode = BuildDirectoryTree(baseDirectoryPath, errorMessage);
 		errorMessage = "";
 		ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
 	}
 
-	const char* Title() { return T("Import Saves"); }
-
-	void Open()
+	void Open(vmufs::FileSystem* destFileSystem)
 	{
+		this->destFileSystem = destFileSystem;
 		Refresh();
-		ImGui::OpenPopup(Title());
+		ImGui::OpenPopup(T("Import Saves"));
 	}
 
 	void RenderChildren(VMSFolderNode& node)
@@ -1199,38 +1245,184 @@ public:
 			std::optional<vmufs::VMSData> vmsData = vmsFile.GetVMSData(error);
 			if (!vmsData.has_value())
 			{
+				ImGui::BeginDisabled();
 				ImGui::Button("?", buttonSize);
-				if (ImGui::IsItemHovered())
+				if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
 					hoveredFile = &vmsFile;
+
+				ImGui::EndDisabled();
 			}
 			else
 			{
+				auto decision = destFileSystem->ClassifyCopy(*vmsData);
+				bool disable = decision != vmufs::CopyDecision::Valid && decision != vmufs::CopyDecision::WillOverwrite;
+				ImGui::BeginDisabled(disable);
 				bool hovered;
-				RenderVmsFileIcon(*vmsData, textureIDs, hovered);
+				if (RenderVmsFileIcon(*vmsData, textureIDs, selectedFile == &vmsFile, hovered))
+					selectedFile = &vmsFile;
+
 				if (hovered)
+				{
 					hoveredFile = &vmsFile;
+					if (disable && ImGui::BeginTooltip())
+					{
+						if (decision == vmufs::CopyDecision::InsufficientSpace)
+							ImGui::TextUnformatted(T("Not enough space"));
+						else if (decision == vmufs::CopyDecision::IOError)
+							ImGui::TextUnformatted(T("An I/O error occurred"));
+						else if (decision == vmufs::CopyDecision::NotSupported)
+							ImGui::TextUnformatted(T("Copying this file is not supported. Try deleting the pre-existing file from the VMU first."));
+						else
+						{
+							assert(false);
+							ImGui::TextUnformatted(T("An unknown error occurred. This is a bug."));
+						}
+
+						ImGui::EndTooltip();
+					}
+				}
+
+				ImGui::EndDisabled();
 			}
 
 			ImGui::PopID();
 		}
 	}
 
+	// Perform part of the work of an ongoing copy operation.
+	// Will clear 'writeInProgress' if the work finishes (success or failure).
+	void CopyWorker()
+	{
+		assert(selectedFile != nullptr);
+		assert(writeInProgress != std::nullopt);
+		// Note: 8ms is chosen because the deadline shouldn't be later than DreamPicoPort's 10ms delay, and 8ms is about half a frame at 60fps.
+		if (!writeInProgress->WriteUntil(std::chrono::steady_clock::now() + std::chrono::milliseconds(8)))
+		{
+			auto message = strprintf(T("Failed to import %s"), selectedFile->VMSFilename().data());
+			toast.show(message, "", 5000);
+			writeInProgress = std::nullopt;
+			selectedFile = nullptr;
+		}
+		else if (writeInProgress->IsComplete())
+		{
+			auto message = strprintf(T("Imported %s"), selectedFile->VMSFilename().data());
+			toast.show(message, "", 5000);
+			writeInProgress = std::nullopt;
+			selectedFile = nullptr;
+		}
+	}
+
+	void BeginCopyWorker()
+	{
+		verify(selectedFile != nullptr);
+		verify(!writeInProgress.has_value());
+		writeInProgress = destFileSystem->BeginCopy(selectedFile->GetRequiredVMSData());
+		// Try to write the whole file this frame. Real VMUs write slowly though, so, show progress if not done on the current frame.
+		CopyWorker();
+		if (writeInProgress.has_value())
+		{
+			ImGui::OpenPopup(T("Import Progress"));
+		}
+	}
+
 	void Render()
 	{
 		ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSize(min(ImGui::GetIO().DisplaySize, ScaledVec2(600.f, 400.f)), ImGuiCond_Appearing);
+		ImGui::SetNextWindowSize(min(ImGui::GetIO().DisplaySize, ScaledVec2(600.f, 440.f)), ImGuiCond_Appearing);
 
 		ImGui::PushFont(regularFont, uiNormalFontSize());
-		bool begin = ImGui::BeginPopupModal(Title());
+		bool begin = ImGui::BeginPopupModal(T("Import Saves"));
 		ImGui::PopFont();
 		if (!begin)
 			return;
 
-		if (ImGui::Button(T("Done")))
+		toast.draw();
+
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0, 8.0));
+		bool done = ImGui::Button(T("Done"));
+		ImGui::PopStyleVar();
+		if (done)
 		{
 			Close();
 			ImGui::EndPopup();
 			return;
+		}
+
+		ImGui::SameLine();
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0, 8.0));
+		ImGui::BeginDisabled(selectedFile == nullptr);
+		bool import = ImGui::Button(T("Import"));
+		ImGui::EndDisabled();
+		ImGui::PopStyleVar();
+		if (import)
+		{
+			verify(selectedFile != nullptr);
+			verify(writeInProgress == std::nullopt);
+			std::string error;
+			auto vmsData = selectedFile->GetVMSData(error);
+			if (!vmsData.has_value())
+			{
+				toast.show(T("Import error"), error, 5000);
+			}
+			else
+			{
+				auto decision = destFileSystem->ClassifyCopy(*vmsData);
+				if (decision == vmufs::CopyDecision::WillOverwrite)
+					ImGui::OpenPopup(T("Confirm Overwrite"));
+				else
+					BeginCopyWorker();
+			}
+		}
+
+		bool confirmedOverwrite = false;
+		if (ImGui::BeginPopup(T("Confirm Overwrite")))
+		{
+			verify(selectedFile != nullptr);
+			verify(writeInProgress == std::nullopt);
+			// We are repeating some work here to find the entry to overwrite, which in the game case may have a different name than the new file.
+			// We could consider using a representation of the 'CopyDecision' which includes which entry would be overwritten,
+			// and storing it in a field. But, it's not very important to avoid the work.
+			auto toOverwrite = destFileSystem->GetDirectoryTable().FindEntryToOverwrite(selectedFile->GetRequiredVMSData());
+			verify((*toOverwrite).has_value());
+			ImGui::Text(T("%s will be overwritten."), (*toOverwrite)->GetFilename().c_str());
+			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0, 8.0));
+			if (ImGui::Button(T("Overwrite")))
+			{
+				ImGui::CloseCurrentPopup();
+				confirmedOverwrite = true;
+			}
+			ImGui::SameLine();
+			if (ImGui::Button(T("Cancel")))
+				ImGui::CloseCurrentPopup();
+
+			ImGui::PopStyleVar();
+
+			ImGui::EndPopup();
+		}
+
+		if (confirmedOverwrite)
+		{
+			BeginCopyWorker();
+		}
+
+		if (ImGui::BeginPopupModal(T("Import Progress"), nullptr, ImGuiWindowFlags_NoResize))
+		{
+			verify(selectedFile != nullptr);
+			verify(writeInProgress.has_value() && !writeInProgress->IsComplete());
+			ImGui::TextUnformatted(T("Importing.."));
+			ImGui::TextUnformatted(T("Do not disconnect the VMU or close the emulator."));
+			CopyWorker();
+			if (writeInProgress.has_value())
+			{
+				float fraction = writeInProgress->Progress();
+				std::string overlay = strprintf("%i%% done", (int)(fraction * 100));
+				RenderProgress(fraction, overlay.c_str(), ImGui::GetContentRegionAvail().x);
+			}
+			else
+			{
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::EndPopup();
 		}
 
 		bool refresh;
@@ -1249,7 +1441,7 @@ public:
 
 		if (!baseDirectoryNode.has_value())
 		{
-			ImGui::TextUnformatted(T("No VMI files were found"));
+			ImGui::TextUnformatted(T("No VMS files were found"));
 			ImGui::EndPopup();
 			return;
 		}
@@ -1293,15 +1485,20 @@ class VmuManagerPopup
 private:
 	// List of IDs of textures loaded by this popup, to be unloaded on close
 	std::vector<std::string> textureIDs;
+	// Most recently clicked VMS file.
+	std::optional<vmufs::VMSData> selectedFile;
 	// Currently hovered VMS file. Note: must be reset to nullopt if the associated FileSystem block is freed.
 	std::optional<vmufs::VMSData> hoveredFile;
 	// File system of the currently viewed VMU device.
 	std::unique_ptr<vmufs::FileSystem> vmuFile;
 
+	VMSListPopup vmsListPopup;
+
 	void Close()
 	{
 		ImGui::CloseCurrentPopup();
 		ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
+		selectedFile = std::nullopt;
 		hoveredFile = std::nullopt;
 		vmuFile = nullptr;
 	}
@@ -1315,61 +1512,19 @@ private:
 			return;
 		}
 
-		constexpr ImU32 usedSpaceColor = 0xff4924a4;
-		// https://github.com/OrangeFox86/Hollycast/issues/111
-		// This color is based on the DC BIOS, but, hard to read without a more contrasting font.
-		// Before stabilizing the feature, will want to either adjust the color(s) or delete this unused color.
-		constexpr ImU32 freeSpaceColor = 0xffafaf89;
-		ImVec2 fullSize = ImVec2(uiScaled(80), ImGui::GetFrameHeight());
-
-		ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
-		ImGui::GetWindowDrawList()->AddRectFilled(
-			ImGui::GetCursorScreenPos(),
-			ImGui::GetCursorScreenPos() + fullSize,
-			ImGui::GetColorU32(ImGuiCol_FrameBg),
-			ImGui::GetStyle().FrameRounding);
-
 		int freeBlocks = fatBlock->CountUserFreeBlocks();
-		float usedProportion = (float)(vmufs::UserRegionSizeBlocks - freeBlocks) / vmufs::UserRegionSizeBlocks;
-		ImVec2 usedSize = ImVec2(fullSize.x * usedProportion, fullSize.y);
-
-		// The "used space" rect is always drawn at full size, but, a clipping rect is used to cut it off horizontally when partially filled
-		// This makes the rounded edges work out but gives it a flat edge when partially filled
-		ImGui::PushClipRect(ImGui::GetCursorScreenPos(), ImGui::GetCursorScreenPos() + usedSize, true);
-		ImGui::GetWindowDrawList()->AddRectFilled(
-			ImGui::GetCursorScreenPos(),
-			ImGui::GetCursorScreenPos() + fullSize,
-			usedSpaceColor,
-			ImGui::GetStyle().FrameRounding);
-		ImGui::PopClipRect();
-
-		std::string freeText = std::string(T("Free: ")) + std::to_string(freeBlocks);
-		ImVec2 textSize = ImGui::CalcTextSize(freeText.c_str());
-		ImVec2 initialPos = ImGui::GetCursorScreenPos();
-		ImVec2 centerOffset = gui_centerIn(fullSize, textSize);
-		ImGui::SetCursorScreenPos(initialPos + centerOffset);
-		ImGui::TextUnformatted(freeText.c_str());
-		ImGui::SetCursorPosY(ImGui::GetCursorPosY() + centerOffset.y);
-		ImGui::PushStyleVarY(ImGuiStyleVar_ItemSpacing, 0);
-		ImGui::Dummy(ImVec2(0, 0)); // Avoid 'ImGui::ErrorCheckUsingSetCursorPosToExtendParentBoundaries()' failure
-		ImGui::PopStyleVar();
-		ImGui::PopFont();
+		float fraction = (float)(vmufs::UserRegionSizeBlocks - freeBlocks) / vmufs::UserRegionSizeBlocks;
+		std::string overlay = strprintf(T("Free: %d"), freeBlocks);
+		RenderProgress(fraction, overlay.c_str(), uiScaled(80));
 	}
 
-	void RenderVmuList(vmufs::FileSystem& fileSystem, bool& close)
+	void RenderVmuList(vmufs::FileSystem& fileSystem)
 	{
 		// https://github.com/OrangeFox86/Hollycast/issues/111
 		// Eventually this section will contain a list of available VMU files.
 		// It will allow browsing the file system to find more, etc
 		// For now it just gives information about the current VMU file
 		ImGui::PushFont(settingsTitleFont, 0.0f);
-		close = ImGui::Button(T("Done"));
-
-		static VMSListPopup vmsListPopup;
-		if (ImGui::Button(vmsListPopup.Title()))
-			vmsListPopup.Open();
-
-		vmsListPopup.Render();
 
 		std::string description = fileSystem.Description();
 		std::string shrunkDescription = middleEllipsis(description, ImGui::GetContentRegionAvail().x);
@@ -1393,7 +1548,9 @@ private:
 			first = false;
 
 			bool hovered;
-			RenderVmsFileIcon(vmsData, textureIDs, hovered);
+			if (RenderVmsFileIcon(vmsData, textureIDs, selectedFile.has_value() && selectedFile->IsSameAs(vmsData), hovered))
+				selectedFile = vmsData;
+
 			if (hovered)
 				hoveredFile = vmsData;
 		}
@@ -1416,7 +1573,7 @@ public:
 	void Render(int bus, int port)
 	{
 		ImGui::SetNextWindowPos(ImGui::GetIO().DisplaySize * 0.5f, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSize(min(ImGui::GetIO().DisplaySize, ScaledVec2(450.f, 300.f)), ImGuiCond_Appearing);
+		ImGui::SetNextWindowSize(min(ImGui::GetIO().DisplaySize, ScaledVec2(600.f, 440.f)), ImGuiCond_Appearing);
 
 		if (!ImGui::BeginPopupModal(T("VMU Manager")))
 			return;
@@ -1428,24 +1585,44 @@ public:
 		if (deviceDisconnected || reconnected)
 		{
 			ImguiVmsFileTexture::deferDeleteTextures(textureIDs);
+			selectedFile = std::nullopt;
 			hoveredFile = std::nullopt;
 			fileSystem.ClearCachedBlocks();
 		}
 
 		if (deviceDisconnected)
 		{
+			ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
 			if (ImGui::Button(T("Done")))
 				Close();
 
 			ImGui::TextUnformatted(T("Please connect the external VMU to continue."));
+			ImGui::PopFont();
 			ImGui::EndPopup();
 			return;
 		}
 
-		bool close = false;
+		ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
+		ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0, 8.0));
+		bool closeClicked = ImGui::Button(T("Done"));
+		ImGui::SameLine();
+
+		if (ImGui::Button(T("Import Saves")))
+			vmsListPopup.Open(&fileSystem);
+
+		ImGui::SameLine();
+		ImGui::BeginDisabled(!selectedFile.has_value());
+		bool deleteClicked = ImGui::Button(T("Delete"));
+		ImGui::EndDisabled();
+
+		ImGui::PopStyleVar();
+
+		vmsListPopup.Render();
+		ImGui::PopFont();
+
 		if (ImGui::BeginChild("vmuList", ScaledVec2(150, 0), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_Borders, ImGuiWindowFlags_DragScrolling))
 		{
-			RenderVmuList(fileSystem, close);
+			RenderVmuList(fileSystem);
 		}
 		ImGui::EndChild();
 
@@ -1464,9 +1641,51 @@ public:
 		ImGui::EndChild();
 		ImGui::EndGroup();
 
-		if (close)
+		if (closeClicked)
 			Close();
 
+		if (deleteClicked)
+			ImGui::OpenPopup(T("Confirm Delete"));
+
+		if (ImGui::BeginPopupModal(T("Confirm Delete"), nullptr, ImGuiWindowFlags_NoResize))
+		{
+			assert(selectedFile.has_value());
+			ImGui::PushFont(settingsTitleFont, uiNormalFontSize());
+
+			ImGui::BeginDisabled();
+			bool ignored;
+			RenderVmsFileIcon(*selectedFile, textureIDs, false, ignored);
+			ImGui::EndDisabled();
+
+			ImGui::SameLine();
+			ImGui::BeginGroup();
+			std::string filename = selectedFile->GetDirectoryEntry().GetFilename();
+			ImGui::Text(T("Delete %s?"), filename.c_str());
+
+			ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(12.0, 8.0));
+			if (ImGui::Button(T("Delete")))
+			{
+				std::optional<vmufs::WriteTask> task = fileSystem.BeginDelete(selectedFile->GetDirectoryEntry());
+				if (!task.has_value() || !task->WriteUntil(std::chrono::steady_clock::time_point::max()))
+				{
+					ERROR_LOG(INPUT, "VMU delete failed for %s", filename.c_str());
+				}
+				verify(task->IsComplete());
+
+				selectedFile = std::nullopt;
+				hoveredFile = std::nullopt;
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::SameLine();
+			if (ImGui::Button(T("Cancel")))
+			{
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::PopStyleVar();
+			ImGui::EndGroup();
+			ImGui::PopFont();
+			ImGui::EndPopup();
+		}
 		ImGui::EndPopup();
 	}
 };

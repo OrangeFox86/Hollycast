@@ -373,12 +373,6 @@ void maple_sega_vmu::serialize(Serializer& ser) const
 	ser << lcd_data;
 	ser << serialize_magic;
 	ser << accessed_blocks;
-	u64 us_since_write = std::numeric_limits<u64>::max();
-	if (last_write_tick > 0)
-	{
-		us_since_write = ((sh4_sched_now64() - last_write_tick) / (SH4_MAIN_CLOCK / 1000000));
-	}
-	ser << us_since_write;
 	// For backwards compatibility
 	u8 padding[ser_pad_size] = {};
 	ser << padding;
@@ -391,7 +385,6 @@ void maple_sega_vmu::deserialize(Deserializer& deser)
 	u8 deser_magic[sizeof(serialize_magic)];
 	deser >> deser_magic;
 	deser >> accessed_blocks;
-	deser >> loaded_us_since_write;
 	// For backward compatibility
 	u8 padding[ser_pad_size];
 	deser >> padding;
@@ -399,7 +392,6 @@ void maple_sega_vmu::deserialize(Deserializer& deser)
 	accessed_blocks_valid = (memcmp(&deser_magic[0], &serialize_magic[0], sizeof(serialize_magic)) == 0);
 	if (!accessed_blocks_valid) {
 		memset(&accessed_blocks[0], 0, sizeof(accessed_blocks));
-		loaded_us_since_write = std::numeric_limits<u64>::max();
 	}
 	for (u8 b : lcd_data)
 		if (b != 0)
@@ -441,8 +433,6 @@ void maple_sega_vmu::OnSetup()
 	memset(lcd_data, 0, sizeof(lcd_data));
 	accessed_blocks_valid = true;
 	memset(accessed_blocks, 0, sizeof(accessed_blocks));
-	last_write_tick = 0;
-	loaded_us_since_write = std::numeric_limits<u64>::max();
 
 	// Load existing vmu file if found
 	std::string rpath = hostfs::getVmuPath(logical_port, false);
@@ -710,7 +700,6 @@ u32 maple_sega_vmu::dma(u32 cmd)
 					rptr(&flash_data[write_adr],write_len);
 					if (Block < sizeof(accessed_blocks))
 						accessed_blocks[Block] = true;
-					last_write_tick = sh4_sched_now64();
 
 					if (file != nullptr)
 					{

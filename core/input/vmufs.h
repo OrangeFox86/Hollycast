@@ -43,6 +43,7 @@ namespace vmufs
     class VMSHeader;
     class DirectoryEntry;
     class VMSData;
+    class WriteTask;
     class FATBlock;
     class RootBlock;
     class DirectoryTable;
@@ -51,8 +52,21 @@ namespace vmufs
     static constexpr int BlockSize = 0x200; // 512b
     static constexpr int BlocksCount = VolumeSizeBytes / BlockSize; // 256
 
+    // Indicates the expected outcome of a copy operation,
+    // including whether or not the copy is possible.
+    enum class CopyDecision
+    {
+        IOError,
+        NotSupported,
+        InsufficientSpace,
+        WillOverwrite, // Valid, but user must confirm they want to overwrite
+        Valid,
+    };
+
     class FileSystem
     {
+        friend WriteTask;
+
         //! Controller port between A=0 and D=3 of the associated maple device.
         const int bus;
 
@@ -73,6 +87,10 @@ namespace vmufs
             return std::dynamic_pointer_cast<maple_base>(MapleDevices[bus][port]);
         }
 
+        bool WriteBlockPhase(u16 blockID, u32 phase);
+        bool CommitBlockWrite(u16 blockID);
+        bool DefragmentGameRegion(u16 requiredSize, std::vector<u16>& blocksToWrite);
+
     public:
         explicit FileSystem(int bus, int port)
             : bus(bus), port(port), vmuDevice(GetVmuDevice(bus, port)) { }
@@ -83,7 +101,7 @@ namespace vmufs
         FileSystem(FileSystem&&) = delete;
         FileSystem& operator=(FileSystem&&) = delete;
 
-        //! Returns nullptr on failure to get the block.
+        //! Returns nullptr on failure to read the block.
         u8* GetBlock(u16 blockID);
         VMSData GetVMSData(DirectoryEntry entry);
         DirectoryTable GetDirectoryTable();
@@ -99,18 +117,41 @@ namespace vmufs
         bool operator!=(FileSystem& other);
         std::string Description();
 
-        // https://github.com/OrangeFox86/Hollycast/issues/111
-        // What will save look like?
-        // - return a work list which has a "workUntil()..." or similar API, and a 'float progress()' API.
-        // - because our cache is updated at the same time that we send any writes, the device is not treated as refreshed internally.
-        // - after we are done we do fire the signal to logically reconnect the device to the DC, though.
-        // - the work list can be "pumped" until enough wall clock time passes that we wish to stop.
-        // - consumer approach: 'WorkUntil(allotedTime); RenderProgress();'.
-        // - failure *usually* will be an upfront expression that preconditions are not met.
-        // - failure mid-task could leave the card in a bad state.
-        // - Need to check for sufficient space, and estimate how many writes need to be done.
-        //    - Includes writes of data files, as well as moves of pre-existing data blocks to make room for game, if applicable.
+        // 'Begin()' methods work by staging the changes in the cached FileSystem blocks,
+        // then returning a WriteTask which allows staggering the write messages to the target device over time.
+        //
+        // When a 'Begin()' method returns 'false', caller should 'CheckExternalChanges' and 'ClearCachedBlocks'.
+        // Otherwise, cached blocks may be in an inconsistent state.
 
+        //! If the entry is valid, gets a task to delete a file from the vmuDevice
+        std::optional<WriteTask> BeginDelete(DirectoryEntry entry);
+
+        //! Copies the given file to the current file system
+        std::optional<WriteTask> BeginCopy(VMSData vmsData);
+
+        //! Classify the expected outcome of the copy.
+        CopyDecision ClassifyCopy(VMSData vmsData);
+    };
+
+    // Allows staggering write operations over time in order to display progress and keep UI responsive.
+    // Note: write tasks cannot be canceled, and must be driven to completion or failure.
+    // Failure is denoted by 'WriteUntil' returning false
+    class WriteTask
+    {
+        FileSystem* fileSystem;
+        std::vector<u16> blocksToWrite;
+        u32 phaseCount = 0; // Number of block phases written so far.
+
+        bool WriteOnePhase();
+    public:
+        static constexpr int WritePhasesPerBlock = 4;
+        static constexpr int PhasesPerBlock = 5; // including the GetLastError/CompleteWrite
+
+        WriteTask(FileSystem* fileSystem, std::vector<u16> blocksToWrite) : fileSystem(fileSystem), blocksToWrite(blocksToWrite) {}
+
+        float Progress();
+        bool IsComplete();
+        bool WriteUntil(std::chrono::steady_clock::time_point deadline);
     };
 
     enum class FileCopyProtection : u8
@@ -248,6 +289,10 @@ public:
         u16 GetVMSHeaderBlockOffset();
         void SetVMSHeaderBlockOffset(u16 value);
 
+        bool IsSameAs(DirectoryEntry& other) { return data == other.data; }
+        void Clear() { memset(data, 0, Size); }
+        void CopyFrom(DirectoryEntry other) { memcpy(data, other.data, Size); }
+
     private:
         u8* GetRawDate();
     };
@@ -278,10 +323,14 @@ public:
 
         // Path to the .vms file.
         const std::string& VMSPath() const { return vmsPath; }
+        // Filename of the .vms file. Since it is a suffix of 'VMSPath', it is known to be null terminated.
         const std::string_view VMSFilename() const;
 
         // Preferred public interface for accessing the vms content and directory entry.
         std::optional<VMSData> GetVMSData(std::string& outError);
+
+        // Only valid to use if it is already known that the vmsData loaded successfully.
+        VMSData GetRequiredVMSData();
     };
 
     // Accessor for vms file content and associated directory entry.
@@ -320,6 +369,8 @@ public:
         static constexpr int IconSizePixels = IconSizeBytes * 2;
         // Write 32x32 icon to 32-bit RGBA buffer
         std::optional<std::array<u32, IconSizePixels>> ReadIconData();
+
+        bool IsSameAs(VMSData other) { return dataSource == other.dataSource && directoryEntry.IsSameAs(other.directoryEntry); }
     };
 
     // View over the FAT block.
@@ -332,7 +383,9 @@ public:
         explicit FATBlock(u8* data) : data(data) { verify(data != nullptr); }
         u16 GetSuccessorBlockID(u16 blockID);
         void SetSuccessorBlockID(u16 blockID, u16 successorID);
+        bool IsFree(u16 blockID);
         int CountUserFreeBlocks();
+        void FreeAllBlocks(u16 startFAT);
     };
 
     // View over the root block.
@@ -392,13 +445,15 @@ public:
     public:
         class Iterator
         {
-            FileSystem* const fileSystem;
+            FileSystem* fileSystem;
             int index;
         public:
             Iterator(FileSystem* fileSystem, int index) : fileSystem(fileSystem), index(index) { }
 
             std::optional<DirectoryEntry> operator*();
+            u16 CurrentBlockID();
             Iterator& operator++();
+            bool operator==(Iterator& other);
             bool operator!=(Iterator& other);
         };
 
@@ -406,6 +461,7 @@ public:
         Iterator end();
 
         std::vector<VMSData> GetFiles();
+        Iterator FindEntryToOverwrite(VMSData data);
     };
 
     // This is a flags enum. Therefore it is not declared using enum class.
